@@ -7,6 +7,7 @@ from pathlib import Path
 
 from printbench.errors import PrintbenchError
 from printbench.project import add_model, create_project, find_project
+from printbench.work import commit_turn, status
 
 
 def _printer_add(args) -> int:
@@ -111,12 +112,59 @@ def add_project_commands(subparsers) -> None:
     add.set_defaults(func=_model_add)
 
 
+def _commit_turn(args) -> int:
+    project = find_project(Path.cwd())
+    prompt = None
+    if args.prompt_file:
+        f = Path(args.prompt_file)
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        try:
+            f.unlink()
+        except OSError:
+            pass
+        prompt = next((l.strip() for l in text.splitlines() if l.strip()), None)
+    if project is None:
+        return 0
+    commit_turn(project, prompt)
+    return 0
+
+
+def _status(args) -> int:
+    project = find_project(Path.cwd())
+    if project is None:
+        raise PrintbenchError("Not inside a print-bench project")
+    st = status(project)
+    if st.latest is not None:
+        print(f"Latest version: {st.latest}")
+    if st.wip is None:
+        print("No work in progress.")
+        return 0
+    turns = f"{st.turns} turn{'' if st.turns == 1 else 's'}"
+    changed = f", changed: {', '.join(st.changed_models)}" if st.changed_models else ""
+    print(f"Work in progress: {turns}{changed}")
+    print(f"Suggested next version: {st.suggested}")
+    return 0
+
+
+def add_work_commands(subparsers) -> None:
+    ct = subparsers.add_parser("commit-turn", help="commit the current turn's changes")
+    ct.add_argument("--prompt-file")
+    ct.set_defaults(func=_commit_turn)
+
+    st = subparsers.add_parser("status", help="show version and work in progress")
+    st.set_defaults(func=_status)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="printbench")
     parser.add_argument("--version", action="version", version=__version__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     add_printer_commands(subparsers)
     add_project_commands(subparsers)
+    add_work_commands(subparsers)
     return parser
 
 
