@@ -15,8 +15,8 @@ try:
 except ImportError:
     from PySide2 import QtCore  # FreeCAD 0.x
 
-from core import PythonRunner
-from export_logic import choose_document, document_for_file
+from printbench_core import PythonRunner
+from printbench_export_logic import choose_document, document_for_file
 
 _VIEW_METHODS = {
     "iso": "viewIsometric", "front": "viewFront", "rear": "viewRear",
@@ -129,7 +129,7 @@ class _Handlers:
         return self._invoker.invoke(_do)
 
     # The two RPCs below need a real FreeCAD and are not covered by unit tests;
-    # every decision lives in export_logic.py, which is.
+    # every decision lives in printbench_export_logic.py, which is.
     def export_model(self, fcstd, stl, threemf):
         def _do():
             import Mesh

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 import tests.mcp  # noqa: F401  (puts freecad_addon on sys.path)
-from export_logic import choose_document, document_for_file
+from printbench_export_logic import choose_document, document_for_file
 
 
 class ChooseDocumentTests(unittest.TestCase):

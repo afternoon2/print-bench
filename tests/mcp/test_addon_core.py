@@ -1,6 +1,6 @@
 import unittest
 
-import core  # flat addon module; tests/mcp/__init__.py puts freecad_addon on sys.path
+import printbench_core as core  # flat addon module; tests/mcp/__init__.py puts freecad_addon on sys.path
 
 
 class PythonRunnerTests(unittest.TestCase):

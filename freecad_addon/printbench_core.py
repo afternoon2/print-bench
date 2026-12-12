@@ -1,7 +1,7 @@
 """GUI-independent Python execution for the FreeCAD addon.
 
 Deliberately imports no FreeCAD modules so it is unit-testable off-GUI.
-The production namespace (FreeCAD, Gui, Doc, ...) is injected by rpc_server.py.
+The production namespace (FreeCAD, Gui, Doc, ...) is injected by printbench_rpc.py.
 """
 
 import ast
