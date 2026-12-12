@@ -72,8 +72,11 @@ class ProjectTest(unittest.TestCase):
 
     def test_gitignore_ignores_backups(self):
         p = self.make()
-        for f in ("m/m.FCBak", "m/m.FCStd1", ".DS_Store"):
-            self.assertEqual(git(p.root, "check-ignore", f).returncode, 0, f)
+        for f in ("m/m.FCBak", "m/m.FCStd1", ".DS_Store", ".claude/settings.local.json"):
+            # -v names the rule's source: the project's own .gitignore, not a global one.
+            r = git(p.root, "check-ignore", "-v", f)
+            self.assertEqual(r.returncode, 0, f)
+            self.assertTrue(r.stdout.startswith(".gitignore:"), r.stdout)
 
     def test_add_model_creates_folder_and_meta(self):
         p = self.make()

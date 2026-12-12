@@ -11,7 +11,7 @@ from printbench.slug import slugify
 
 META_PATH = Path(".printbench") / "project.json"
 _GITATTRIBUTES = "*.FCStd binary\n*.stl binary\n*.3mf binary\n"
-_GITIGNORE = ".DS_Store\n*.FCBak\n*.FCStd1\n"
+_GITIGNORE = ".DS_Store\n*.FCBak\n*.FCStd1\n.claude/settings.local.json\n"
 
 
 @dataclass
