@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from printbench.errors import PrintbenchError
 
-_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
+_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 @dataclass(frozen=True, order=True)
