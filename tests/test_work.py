@@ -1,6 +1,9 @@
+import json
+import os
 import re
 import subprocess
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from printbench.config import load_config
@@ -207,6 +210,38 @@ class SaveDiscardRestoreTest(ProjectTestCase):
         self.assertEqual(self.head(), wip)
         self.assertEqual(git(self.p.root, "tag", "--list"), "")
 
+    def test_save_is_atomic_when_tag_cannot_be_created(self):
+        self.save_v1()
+        self.change(b"B")
+        commit_turn(self.p, "change")
+        # A ref below refs/tags/1.1.0/ makes creating refs/tags/1.1.0 fail inside the transaction.
+        git(self.p.root, "update-ref", "refs/tags/1.1.0/blocker", "main")
+        main_before = git(self.p.root, "rev-parse", "main")
+        wip = self.head()
+        wip_sha = git(self.p.root, "rev-parse", wip)
+        with self.assertRaises(PrintbenchError):
+            save_version(self.p, None, None)
+        self.assertEqual(git(self.p.root, "rev-parse", "main"), main_before)
+        self.assertEqual(git(self.p.root, "rev-parse", "-q", "--verify", "refs/tags/1.1.0"), "")
+        self.assertEqual(self.head(), wip)
+        self.assertEqual(git(self.p.root, "rev-parse", wip), wip_sha)
+
+    def test_save_tag_uses_fallback_identity(self):
+        empty = self.env.root / "empty-gitconfig"
+        empty.write_text("")
+        env = {"GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"}
+        cleared = [k for k in os.environ if k.startswith(("GIT_COMMITTER_", "GIT_AUTHOR_"))]
+        with mock.patch.dict(os.environ, env):
+            for k in cleared:
+                del os.environ[k]
+            self.change()
+            save_version(self.p, None, "first")
+            self.assertEqual(git(self.p.root, "cat-file", "-t", "1.0.0"), "tag")
+            self.assertEqual(git(self.p.root, "tag", "-l", "--format=%(taggername) %(taggeremail)",
+                                 "1.0.0"), "printbench <printbench@localhost>")
+            self.assertEqual(git(self.p.root, "tag", "-l", "--format=%(contents:subject)", "1.0.0"),
+                             "first")
+
     def test_discard_restores_main(self):
         self.save_v1()
         self.write("x.FCBak", b"backup")
@@ -273,6 +308,27 @@ class SaveDiscardRestoreTest(ProjectTestCase):
         restore(self.p, "vertical", Version(1, 0, 0))
         restore(self.p, "vertical", Version(1, 0, 0))
         self.assertEqual(git(self.p.root, "rev-list", "--count", f"{wip_sha}..HEAD"), "1")
+
+    def test_restore_rejects_unsafe_folders(self):
+        self.change(b"A")
+        meta_path = self.p.root / ".printbench/project.json"
+        meta = json.loads(meta_path.read_text())
+        meta["models"] += [{"name": "star", "folder": "*", "filament": "PLA"},
+                           {"name": "magic", "folder": ":!x", "filament": "PLA"},
+                           {"name": "upper", "folder": "Vertical", "filament": "PLA"}]
+        meta_path.write_text(json.dumps(meta))
+        save_version(self.p, None, None)
+        main_before = git(self.p.root, "rev-parse", "main")
+        files_before = git(self.p.root, "ls-files")
+        for name in ("star", "magic", "upper", "*", ":!x"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(PrintbenchError, rf"^Model {re.escape(name)} not in 1\.0\.0$"):
+                    restore(self.p, name, Version(1, 0, 0))
+                self.assertEqual(self.head(), "main")
+                self.assertEqual(self.wips(), "")
+                self.assertEqual(git(self.p.root, "rev-parse", "main"), main_before)
+                self.assertEqual(git(self.p.root, "ls-files"), files_before)
+                self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
 
     def test_restore_unknown_version_errors(self):
         self.save_v1()

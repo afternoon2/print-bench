@@ -1,4 +1,5 @@
 import json
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -7,6 +8,7 @@ from printbench.project import open_project
 from printbench.versions import Version, latest_version, suggest
 
 _MAX_MESSAGE = 72
+_FOLDER_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _META = ".printbench/project.json"
 
 
@@ -104,6 +106,7 @@ def _reload_meta(project) -> None:
 def save_version(project, version, note) -> Version:
     """Merge the work in progress into main as a new tagged version."""
     git = project.git
+    note = note.strip() if note else None
     commit_turn(project, "Final changes")
     wip = git.wip_branch()
     if wip is None:
@@ -120,8 +123,13 @@ def save_version(project, version, note) -> Version:
     title = f"Version {version}"
     messages = ["-m", title] + (["-m", note] if note else [])
     new = git.run("commit-tree", f"{wip_sha}^{{tree}}", "-p", old_main, "-p", wip_sha, *messages)
-    git.run("update-ref", "refs/heads/main", new, old_main)
-    git.run("tag", "-a", str(version), "-m", note or title, new)
+    tagger = git.run("var", "GIT_COMMITTER_IDENT")
+    tag_obj = git.run("mktag", input=(f"object {new}\ntype commit\ntag {version}\n"
+                                      f"tagger {tagger}\n\n{note or title}\n"))
+    # Move main and create the tag in one transaction: both happen or neither does.
+    git.run("update-ref", "--stdin", input=(
+        f"start\nupdate refs/heads/main {new} {old_main}\n"
+        f"create refs/tags/{version} {tag_obj}\nprepare\ncommit\n"))
     git.run("switch", "main")
     git.run("branch", "-D", wip)
     _reload_meta(project)
@@ -142,8 +150,8 @@ def discard(project) -> None:
 
 
 def _valid_folder(folder) -> bool:
-    return (isinstance(folder, str) and bool(folder) and not folder.startswith((".", "-"))
-            and "/" not in folder and "\\" not in folder)
+    """Only the shape slugify produces: no globs, pathspec magic, dots or separators."""
+    return isinstance(folder, str) and _FOLDER_RE.fullmatch(folder) is not None
 
 
 def restore(project, model: str, version: Version) -> None:
@@ -164,9 +172,10 @@ def restore(project, model: str, version: Version) -> None:
     had_wip = git.wip_branch() is not None
     before_committed = commit_turn(project, "Before restore")
     wip = ensure_wip(project)
-    git.run("rm", "-r", "-q", "--ignore-unmatch", "--", folder)
-    if git.run("ls-tree", "-d", "--name-only", f"refs/tags/{tag}", "--", folder):
-        git.run("checkout", f"refs/tags/{tag}", "--", folder)
+    lit = "--literal-pathspecs"
+    git.run(lit, "rm", "-r", "-q", "--ignore-unmatch", "--", folder)
+    if git.run(lit, "ls-tree", "-d", "--name-only", f"refs/tags/{tag}", "--", folder):
+        git.run(lit, "checkout", f"refs/tags/{tag}", "--", folder)
     restored = git.commit_all(f"Restore {found.get('name', folder)} from {version}")
     if not (had_wip or before_committed or restored):
         # Identical content: drop the empty work-in-progress branch this call created.
