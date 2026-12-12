@@ -44,13 +44,15 @@ def _version(folder: Path) -> "str | None":
 def install_addon(plugin_root: Path) -> bool:
     src = Path(plugin_root) / "freecad_addon"
     dest = mod_dir() / "printbench_bridge"
+    # FreeCAD loads every entry in Mod/, so the temp copy lives beside Mod, not in it.
+    tmp = mod_dir().parent / ".printbench_bridge.new"
+    for stale in (tmp, mod_dir() / ".printbench_bridge.new"):
+        if stale.exists():
+            shutil.rmtree(stale)
     bundled = _version(src)
     if bundled is not None and _version(dest) == bundled:
         return False
     mod_dir().mkdir(parents=True, exist_ok=True)
-    tmp = mod_dir() / ".printbench_bridge.new"
-    if tmp.exists():
-        shutil.rmtree(tmp)
     shutil.copytree(src, tmp, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     if dest.exists():
         shutil.rmtree(dest)

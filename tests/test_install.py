@@ -34,6 +34,25 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(json.loads(cfg.read_text())["plugin_root"], str(REPO))
         self.assertEqual(sync(REPO), [])
 
+    def test_stale_temp_removed_and_mod_clean(self):
+        (mod_dir() / "freecad_mcp").mkdir(parents=True)
+        setup(REPO, None, None)
+        stale = [mod_dir() / ".printbench_bridge.new", mod_dir().parent / ".printbench_bridge.new"]
+        for d in stale:
+            d.mkdir()
+            (d / "junk").write_text("x")
+        self.assertEqual(sync(REPO), [])
+        self.assertFalse(any(d.exists() for d in stale))
+        (REPO_COPY := self.env.root / "repo2")
+        shutil.copytree(REPO / "freecad_addon", REPO_COPY / "freecad_addon",
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        (REPO_COPY / "freecad_addon" / "VERSION").write_text("42\n")
+        stale[0].mkdir()
+        self.assertEqual(sync(REPO_COPY), [RESTART])
+        self.assertFalse(any(d.exists() for d in stale))
+        self.assertEqual(sorted(p.name for p in mod_dir().iterdir()),
+                         ["freecad_mcp", "printbench_bridge"])
+
     def test_setup_updates_config(self):
         setup(REPO, "/tmp/pp", "/Apps/FC.app")
         from printbench.config import load_config
