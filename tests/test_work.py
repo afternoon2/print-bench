@@ -76,6 +76,37 @@ class WorkTest(ProjectTestCase):
         self.assertEqual(str(st.suggested), "1.0.0")
         self.assertFalse(st.uncommitted)
 
+    def test_status_shows_unsaved_changes_without_wip(self):
+        self.change()
+        (self.p.root / "notes.txt").write_text("x")
+        st = status(self.p)
+        self.assertIsNone(st.wip)
+        self.assertTrue(st.uncommitted)
+        self.assertEqual(st.unsaved, [".printbench/project.json", "notes.txt", "vertical"])
+        self.assertEqual(st.changed_models, ["vertical"])
+        self.assertEqual(st.suggested, Version(1, 0, 0))
+
+    def test_status_unsaved_follows_renames_and_wip(self):
+        self.change()
+        commit_turn(self.p, "one")
+        git(self.p.root, "mv", "vertical/vertical.stl", "vertical/renamed.stl")
+        (self.p.root / "AGENTS.md").write_text("edited")
+        st = status(self.p)
+        self.assertEqual(st.unsaved, ["AGENTS.md", "vertical"])
+        self.assertEqual(st.changed_models, ["vertical"])
+
+    def test_cli_status_unsaved(self):
+        self.change()
+        out = run_cli("status", cwd=self.p.root).stdout
+        self.assertNotIn("No work in progress.", out)
+        self.assertIn("Unsaved changes not yet in a turn: .printbench/project.json, vertical", out)
+        self.assertIn("Suggested next version: 1.0.0", out)
+        commit_turn(self.p, "one")
+        self.change(b"solid2")
+        out = run_cli("status", cwd=self.p.root).stdout
+        self.assertIn("Work in progress: 1 turn, changed: vertical", out)
+        self.assertIn("Unsaved changes not yet in a turn: vertical", out)
+
     def test_cli_commit_turn_uses_prompt_file_and_deletes_it(self):
         self.change()
         f = self.env.root / "prompt.txt"

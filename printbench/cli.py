@@ -143,13 +143,16 @@ def _status(args) -> int:
     st = status(project)
     if st.latest is not None:
         print(f"Latest version: {st.latest}")
-    if st.wip is None:
+    if st.wip is not None:
+        turns = f"{st.turns} turn{'' if st.turns == 1 else 's'}"
+        changed = f", changed: {', '.join(st.changed_models)}" if st.changed_models else ""
+        print(f"Work in progress: {turns}{changed}")
+    elif not st.unsaved:
         print("No work in progress.")
-        return 0
-    turns = f"{st.turns} turn{'' if st.turns == 1 else 's'}"
-    changed = f", changed: {', '.join(st.changed_models)}" if st.changed_models else ""
-    print(f"Work in progress: {turns}{changed}")
-    print(f"Suggested next version: {st.suggested}")
+    if st.unsaved:
+        print(f"Unsaved changes not yet in a turn: {', '.join(st.unsaved)}")
+    if st.suggested is not None:
+        print(f"Suggested next version: {st.suggested}")
     return 0
 
 

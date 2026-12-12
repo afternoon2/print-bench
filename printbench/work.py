@@ -69,6 +69,7 @@ class Status:
     changed_models: list = field(default_factory=list)
     suggested: object = None
     uncommitted: bool = False
+    unsaved: list = field(default_factory=list)
 
 
 def _folders(project, ref: str) -> list:
@@ -79,14 +80,39 @@ def _folders(project, ref: str) -> list:
     return [m["folder"] for m in data.get("models", []) if "folder" in m]
 
 
+def _unsaved(project, folders) -> list:
+    """Model folders, or other paths, with changes not yet committed in a turn."""
+    raw = project.git._exec(["status", "--porcelain", "-z"], check=True).stdout
+    entries = raw.decode("utf-8", "replace").split("\0")
+    found, i = [], 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        if entry[0] in "RC":
+            i += 1  # the next entry is the rename's or copy's original path
+        path = entry[3:]
+        top = path.split("/", 1)[0]
+        item = top if top in folders else path
+        if item not in found:
+            found.append(item)
+    return found
+
+
 def status(project) -> Status:
     git = project.git
-    st = Status(latest=latest_version(project), wip=git.wip_branch(),
-                uncommitted=git.has_changes())
+    st = Status(latest=latest_version(project), wip=git.wip_branch())
+    main_folders = set(_folders(project, "main"))
+    current = [m.folder for m in project.meta.models]
+    st.unsaved = _unsaved(project, main_folders.union(current))
+    st.uncommitted = bool(st.unsaved)
     if st.wip is None:
+        st.changed_models = [f for f in st.unsaved if f in current]
+        if st.unsaved:
+            st.suggested = suggest(st.latest, any(f not in main_folders for f in current))
         return st
     st.turns = int(git.run("rev-list", "--count", f"main..{st.wip}") or 0)
-    main_folders = set(_folders(project, "main"))
     wip_folders = _folders(project, st.wip)
     model_added = any(f not in main_folders for f in wip_folders)
     for folder in wip_folders:
