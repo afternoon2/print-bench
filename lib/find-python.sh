@@ -20,11 +20,11 @@ find_python() {
     fi
 
     _cand=$(command -v python3 2>/dev/null || true)
-    if [ -n "$_cand" ] && "$_cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)' 2>/dev/null; then
+    if [ -n "$_cand" ] && "$_cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)' 2>/dev/null; then
         echo "$_cand"
         return 0
     fi
 
-    echo "print-bench needs FreeCAD (or Python 3.10+). Install FreeCAD from https://www.freecad.org/downloads.php" >&2
+    echo "print-bench needs FreeCAD (or Python 3.11+). Install FreeCAD from https://www.freecad.org/downloads.php" >&2
     return 1
 }

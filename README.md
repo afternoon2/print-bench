@@ -4,7 +4,7 @@ Agent-driven 3D print design in FreeCAD, with automatic git history and versions
 
 ## Requirements
 - macOS (Linux should work but is untested)
-- [FreeCAD](https://www.freecad.org/) (its bundled Python runs everything; no pip, uv or Node)
+- [FreeCAD](https://www.freecad.org/) (its bundled Python runs everything; no pip, uv or Node). Without it, `python3` 3.11 or newer is used.
 - `git`
 
 ## Install (Claude Code)

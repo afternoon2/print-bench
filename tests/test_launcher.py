@@ -41,6 +41,13 @@ class LauncherTests(unittest.TestCase):
                                env={**os.environ, "PRINTBENCH_PYTHON": sys.executable})
             self.assertEqual(r.stdout.strip(), "0.1.0", r.stderr)
 
+    def test_modules_in_cwd_are_not_imported(self):
+        with TempEnv() as env:
+            (env.root / "json.py").write_text("raise SystemExit('cwd json.py was imported')\n")
+            (env.root / "argparse.py").write_text("raise SystemExit('cwd argparse.py was imported')\n")
+            r = run_cli("--version", cwd=env.root)
+            self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "0.1.0", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,4 +17,5 @@ PY=$(find_python) || exit 1
 
 PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONPATH
-exec "$PY" -m printbench "$@"
+# -P: never put the current folder on sys.path (a json.py there must not run).
+exec "$PY" -P -m printbench "$@"
