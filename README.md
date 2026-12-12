@@ -1,0 +1,51 @@
+# print-bench
+
+Agent-driven 3D print design in FreeCAD, with automatic git history and versions. A Claude Code plugin around a portable, stdlib-only Python CLI (`printbench`), a FreeCAD MCP server and a skill. Each print project is a git repo with one folder per model; every agent turn is committed, and you save named versions (`1.0.0`, `1.1.0`, ...) when you are happy.
+
+## Requirements
+- macOS (Linux should work but is untested)
+- [FreeCAD](https://www.freecad.org/) (its bundled Python runs everything; no pip, uv or Node)
+- `git`
+
+## Install (Claude Code)
+```
+claude plugin marketplace add afternoon2/print-bench
+claude plugin install print-bench@print-bench
+```
+Then run `/print-bench:setup` in Claude Code. **Restart FreeCAD after setup** so it loads the bridge addon.
+
+## Daily flow
+1. `/print-bench:new My project` creates the project folder and git repo.
+2. Start a Claude Code session in that folder and ask for a design. The agent exports `.FCStd`, `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.
+3. `/print-bench:save-version` saves the work as a version (it suggests the number and asks for a note).
+4. `/print-bench:discard` throws the work in progress away; `/print-bench:restore <model> <X.Y.Z>` brings a model back from a version; `/print-bench:slicer <model>` opens its `.3mf` in your slicer.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/print-bench:setup` | One-time setup: projects folder, FreeCAD location, printers |
+| `/print-bench:new <name>` | Create a project |
+| `/print-bench:list` | List all projects |
+| `/print-bench:status` | Latest version, work in progress, suggested next version |
+| `/print-bench:save-version [X.Y.Z] [note]` | Save the work in progress as a version |
+| `/print-bench:discard` | Throw away the work in progress (asks first) |
+| `/print-bench:restore <model> <X.Y.Z>` | Bring a model back from a version |
+| `/print-bench:versions` | List saved versions |
+| `/print-bench:slicer <model> [X.Y.Z]` | Open a model's `.3mf` in the slicer |
+
+The same actions exist as `printbench` subcommands; run `printbench --help`.
+
+## Other agent tools
+1. Clone this repo and run `bin/printbench setup`.
+2. Register `mcp/run` as an MCP server (it speaks MCP over stdio).
+3. Load `skills/print-design/SKILL.md`, or rely on the `AGENTS.md` generated in each project.
+4. Without Claude Code hooks, the agent runs `printbench commit-turn` at the end of each turn.
+
+## Coexisting with standalone freecad-mcp
+print-bench ships its own server (`printbench-freecad`) and bridge addon (`Mod/printbench_bridge`, port 9876, override with `PRINTBENCH_PORT`). It never touches an existing `Mod/freecad_mcp` or a `freecad` MCP server you have configured. The standalone bridge also defaults to port 9876, so run only one bridge at a time, or set `PRINTBENCH_PORT` to another value.
+
+## Tests
+```
+python3 -m unittest discover -s tests -t . -v
+```
