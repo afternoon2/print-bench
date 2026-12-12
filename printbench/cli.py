@@ -7,7 +7,8 @@ from pathlib import Path
 
 from printbench.errors import PrintbenchError
 from printbench.project import add_model, create_project, find_project
-from printbench.work import commit_turn, status
+from printbench.versions import Version
+from printbench.work import commit_turn, discard, restore, save_version, status
 
 
 def _printer_add(args) -> int:
@@ -149,6 +150,35 @@ def _status(args) -> int:
     return 0
 
 
+def _require_project():
+    project = find_project(Path.cwd())
+    if project is None:
+        raise PrintbenchError("Not inside a print-bench project")
+    return project
+
+
+def _save_version(args) -> int:
+    project = _require_project()
+    version = Version.parse(args.version) if args.version else None
+    saved = save_version(project, version, args.note)
+    print(f"Saved version {saved}")
+    return 0
+
+
+def _discard(args) -> int:
+    discard(_require_project())
+    print("Discarded work in progress.")
+    return 0
+
+
+def _restore(args) -> int:
+    project = _require_project()
+    version = Version.parse(args.version)
+    restore(project, args.model, version)
+    print(f"Restored {args.model} from {version} (work in progress).")
+    return 0
+
+
 def add_work_commands(subparsers) -> None:
     ct = subparsers.add_parser("commit-turn", help="commit the current turn's changes")
     ct.add_argument("--prompt-file")
@@ -156,6 +186,19 @@ def add_work_commands(subparsers) -> None:
 
     st = subparsers.add_parser("status", help="show version and work in progress")
     st.set_defaults(func=_status)
+
+    sv = subparsers.add_parser("save-version", help="save the work in progress as a version")
+    sv.add_argument("version", nargs="?", metavar="X.Y.Z")
+    sv.add_argument("--note")
+    sv.set_defaults(func=_save_version)
+
+    dc = subparsers.add_parser("discard", help="throw away the work in progress")
+    dc.set_defaults(func=_discard)
+
+    rs = subparsers.add_parser("restore", help="bring back one model from a saved version")
+    rs.add_argument("model")
+    rs.add_argument("version", metavar="X.Y.Z")
+    rs.set_defaults(func=_restore)
 
 
 def build_parser() -> argparse.ArgumentParser:

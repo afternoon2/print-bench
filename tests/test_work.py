@@ -4,8 +4,10 @@ import unittest
 from pathlib import Path
 
 from printbench.config import load_config
+from printbench.errors import PrintbenchError
 from printbench.project import add_model, create_project
-from printbench.work import commit_turn, status, turn_message
+from printbench.versions import Version
+from printbench.work import commit_turn, discard, restore, save_version, status, turn_message
 from tests.helpers import TempEnv, make_printer, run_cli, write_config
 
 
@@ -13,7 +15,7 @@ def git(root, *args):
     return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True).stdout.strip()
 
 
-class WorkTest(unittest.TestCase):
+class ProjectTestCase(unittest.TestCase):
     def setUp(self):
         self.env = TempEnv().__enter__()
         self.addCleanup(self.env.__exit__)
@@ -25,6 +27,8 @@ class WorkTest(unittest.TestCase):
         (self.p.root / "vertical").mkdir(exist_ok=True)
         (self.p.root / "vertical" / "vertical.stl").write_bytes(content)
 
+
+class WorkTest(ProjectTestCase):
     def test_first_change_starts_wip(self):
         main_before = git(self.p.root, "rev-parse", "main")
         self.change()
@@ -98,3 +102,210 @@ class WorkTest(unittest.TestCase):
         out = run_cli("status", cwd=self.p.root).stdout
         self.assertIn("Work in progress: 1 turn, changed: vertical", out)
         self.assertIn("Suggested next version: 1.0.0", out)
+
+
+class SaveDiscardRestoreTest(ProjectTestCase):
+    def head(self):
+        return git(self.p.root, "rev-parse", "--abbrev-ref", "HEAD")
+
+    def wips(self):
+        return git(self.p.root, "branch", "--list", "wip/*")
+
+    def write(self, rel, content):
+        path = self.p.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    def save_v1(self):
+        self.change(b"A")
+        commit_turn(self.p, "one")
+        return save_version(self.p, None, None)
+
+    def test_first_save_is_1_0_0(self):
+        self.change()
+        commit_turn(self.p, "make it")
+        turn = git(self.p.root, "rev-parse", "HEAD")
+        v = save_version(self.p, None, "first")
+        self.assertEqual(v, Version(1, 0, 0))
+        self.assertEqual(git(self.p.root, "tag", "--list"), "1.0.0")
+        self.assertEqual(git(self.p.root, "cat-file", "-t", "1.0.0"), "tag")
+        self.assertEqual(git(self.p.root, "tag", "-l", "--format=%(contents:subject)", "1.0.0"),
+                         "first")
+        self.assertEqual(self.head(), "main")
+        self.assertEqual(self.wips(), "")
+        self.assertEqual(len(git(self.p.root, "rev-list", "--parents", "-n1", "main").split()), 3)
+        self.assertEqual(git(self.p.root, "rev-parse", "1.0.0^{commit}"),
+                         git(self.p.root, "rev-parse", "main"))
+        r = subprocess.run(["git", "merge-base", "--is-ancestor", turn, "1.0.0"], cwd=self.p.root)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(git(self.p.root, "log", "-1", "--format=%B", "main"), "Version 1.0.0\n\nfirst")
+        self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
+        self.assertEqual([m.folder for m in self.p.meta.models], ["vertical"])
+
+    def test_save_without_note_uses_version_message(self):
+        self.save_v1()
+        self.assertEqual(git(self.p.root, "tag", "-l", "--format=%(contents:subject)", "1.0.0"),
+                         "Version 1.0.0")
+        self.assertEqual(git(self.p.root, "log", "-1", "--format=%B", "main"), "Version 1.0.0")
+
+    def test_adding_model_suggests_major(self):
+        self.save_v1()
+        add_model(self.p, "horizontal", "PLA")
+        self.write("horizontal/horizontal.stl", b"H")
+        commit_turn(self.p, "add horizontal")
+        self.assertEqual(status(self.p).suggested, Version(2, 0, 0))
+        self.assertEqual(save_version(self.p, None, None), Version(2, 0, 0))
+
+    def test_changing_model_suggests_minor(self):
+        self.save_v1()
+        add_model(self.p, "horizontal", "PLA")
+        self.write("horizontal/horizontal.stl", b"H")
+        save_version(self.p, None, None)
+        self.change(b"B")
+        commit_turn(self.p, "change")
+        self.assertEqual(status(self.p).suggested, Version(2, 1, 0))
+
+    def test_save_rejects_not_newer(self):
+        self.save_v1()
+        main_before = git(self.p.root, "rev-parse", "main")
+        self.change(b"B")
+        with self.assertRaisesRegex(PrintbenchError, r"^Version must be newer than 1\.0\.0$"):
+            save_version(self.p, Version(1, 0, 0), None)
+        self.assertTrue(self.head().startswith("wip/"))
+        self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
+        self.assertEqual(git(self.p.root, "log", "-1", "--format=%s"), "Final changes")
+        self.assertEqual(git(self.p.root, "show", "HEAD:vertical/vertical.stl"), "B")
+        self.assertEqual(git(self.p.root, "rev-parse", "main"), main_before)
+        self.assertEqual(git(self.p.root, "tag", "--list"), "1.0.0")
+
+    def test_save_picks_up_changes_made_on_main(self):
+        self.save_v1()
+        self.assertEqual(self.head(), "main")
+        self.write("notes.txt", b"from another tool")
+        self.assertEqual(save_version(self.p, None, None), Version(1, 1, 0))
+        self.assertEqual(git(self.p.root, "show", "1.1.0:notes.txt"), "from another tool")
+        self.assertEqual(self.head(), "main")
+        self.assertEqual(self.wips(), "")
+
+    def test_save_with_nothing_errors(self):
+        with self.assertRaisesRegex(PrintbenchError, "^Nothing to save: no work in progress$"):
+            save_version(self.p, None, None)
+
+    def test_save_refuses_when_main_moved(self):
+        self.change()
+        commit_turn(self.p, "one")
+        tree = git(self.p.root, "rev-parse", "main^{tree}")
+        moved = git(self.p.root, "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit-tree", tree, "-p", "main", "-m", "elsewhere")
+        git(self.p.root, "update-ref", "refs/heads/main", moved)
+        wip = self.head()
+        wip_sha = git(self.p.root, "rev-parse", wip)
+        with self.assertRaisesRegex(PrintbenchError, "^main moved since work started; cannot save safely$"):
+            save_version(self.p, None, None)
+        self.assertEqual(git(self.p.root, "rev-parse", "main"), moved)
+        self.assertEqual(git(self.p.root, "rev-parse", wip), wip_sha)
+        self.assertEqual(self.head(), wip)
+        self.assertEqual(git(self.p.root, "tag", "--list"), "")
+
+    def test_discard_restores_main(self):
+        self.save_v1()
+        self.write("x.FCBak", b"backup")
+        add_model(self.p, "horizontal", "PLA")
+        self.write("horizontal/horizontal.stl", b"H")
+        commit_turn(self.p, "add horizontal")
+        self.write("horizontal/extra.txt", b"untracked")
+        self.write("stray.txt", b"untracked")
+        discard(self.p)
+        self.assertFalse((self.p.root / "horizontal").exists())
+        self.assertFalse((self.p.root / "stray.txt").exists())
+        self.assertNotIn("horizontal", (self.p.root / ".printbench/project.json").read_text())
+        self.assertIsNone(self.p.model("horizontal"))
+        self.assertEqual(self.head(), "main")
+        self.assertEqual(self.wips(), "")
+        self.assertEqual((self.p.root / "x.FCBak").read_bytes(), b"backup")
+        self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
+
+    def test_discard_uncommitted_changes_on_main(self):
+        self.save_v1()
+        self.write("vertical/vertical.stl", b"changed")
+        discard(self.p)
+        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"A")
+        self.assertEqual(self.wips(), "")
+
+    def test_discard_nothing_errors(self):
+        with self.assertRaisesRegex(PrintbenchError, "^Nothing to discard$"):
+            discard(self.p)
+
+    def test_restore_replaces_only_that_model(self):
+        self.save_v1()
+        self.change(b"B")
+        self.write("vertical/extra.txt", b"extra")
+        add_model(self.p, "horizontal", "PLA")
+        self.write("horizontal/horizontal.stl", b"H")
+        self.assertEqual(save_version(self.p, None, None), Version(2, 0, 0))
+        restore(self.p, "vertical", Version(1, 0, 0))
+        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"A")
+        self.assertFalse((self.p.root / "vertical/extra.txt").exists())
+        self.assertEqual((self.p.root / "horizontal/horizontal.stl").read_bytes(), b"H")
+        self.assertEqual(git(self.p.root, "log", "-1", "--format=%s"), "Restore Vertical from 1.0.0")
+        self.assertTrue(self.head().startswith("wip/"))
+        self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
+        self.assertEqual(status(self.p).suggested, Version(2, 1, 0))
+        self.assertIsNotNone(self.p.model("horizontal"))
+
+    def test_restore_commits_pending_changes_first(self):
+        self.save_v1()
+        self.write("notes.txt", b"pending")
+        restore(self.p, "Vertical", Version(1, 0, 0))
+        self.assertEqual(git(self.p.root, "log", "-1", "--format=%s"), "Before restore")
+        self.assertEqual(git(self.p.root, "show", "HEAD:notes.txt"), "pending")
+
+    def test_restore_identical_content_makes_no_commit(self):
+        self.save_v1()
+        main_before = git(self.p.root, "rev-parse", "main")
+        restore(self.p, "vertical", Version(1, 0, 0))
+        self.assertEqual(self.head(), "main")
+        self.assertEqual(self.wips(), "")
+        self.assertEqual(git(self.p.root, "rev-parse", "main"), main_before)
+        self.change(b"B")
+        commit_turn(self.p, "change")
+        wip_sha = git(self.p.root, "rev-parse", "HEAD")
+        restore(self.p, "vertical", Version(1, 0, 0))
+        restore(self.p, "vertical", Version(1, 0, 0))
+        self.assertEqual(git(self.p.root, "rev-list", "--count", f"{wip_sha}..HEAD"), "1")
+
+    def test_restore_unknown_version_errors(self):
+        self.save_v1()
+        with self.assertRaisesRegex(PrintbenchError, r"^Version 9\.0\.0 not found$"):
+            restore(self.p, "vertical", Version(9, 0, 0))
+        self.assertEqual(self.head(), "main")
+
+    def test_restore_unknown_model_errors(self):
+        self.save_v1()
+        add_model(self.p, "horizontal", "PLA")
+        self.write("horizontal/horizontal.stl", b"H")
+        save_version(self.p, None, None)
+        with self.assertRaisesRegex(PrintbenchError, r"^Model horizontal not in 1\.0\.0$"):
+            restore(self.p, "horizontal", Version(1, 0, 0))
+        self.assertEqual(self.head(), "main")
+
+    def test_cli_save_restore_discard(self):
+        self.change(b"A")
+        r = run_cli("save-version", "--note", "first", cwd=self.p.root)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "Saved version 1.0.0\n", ""))
+        self.change(b"B")
+        r = run_cli("save-version", "3.0.0", cwd=self.p.root)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "Saved version 3.0.0\n", ""))
+        r = run_cli("restore", "vertical", "1.0.0", cwd=self.p.root)
+        self.assertEqual((r.returncode, r.stdout, r.stderr),
+                         (0, "Restored vertical from 1.0.0 (work in progress).\n", ""))
+        r = run_cli("discard", cwd=self.p.root)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "Discarded work in progress.\n", ""))
+        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"B")
+        r = run_cli("save-version", "1.2", cwd=self.p.root)
+        self.assertEqual((r.returncode, r.stderr), (1, "error: Version must look like 1.2.0\n"))
+
+    def test_cli_outside_project_errors(self):
+        for args in (["save-version"], ["discard"], ["restore", "vertical", "1.0.0"]):
+            r = run_cli(*args, cwd=self.env.root)
+            self.assertEqual((r.returncode, r.stderr), (1, "error: Not inside a print-bench project\n"))

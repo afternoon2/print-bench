@@ -3,6 +3,7 @@ import time
 from dataclasses import dataclass, field
 
 from printbench.errors import PrintbenchError
+from printbench.project import open_project
 from printbench.versions import Version, latest_version, suggest
 
 _MAX_MESSAGE = 72
@@ -94,3 +95,81 @@ def status(project) -> Status:
             st.changed_models.append(folder)
     st.suggested = suggest(st.latest, model_added)
     return st
+
+
+def _reload_meta(project) -> None:
+    project.meta = open_project(project.root).meta
+
+
+def save_version(project, version, note) -> Version:
+    """Merge the work in progress into main as a new tagged version."""
+    git = project.git
+    commit_turn(project, "Final changes")
+    wip = git.wip_branch()
+    if wip is None:
+        raise PrintbenchError("Nothing to save: no work in progress")
+    ensure_wip(project)
+    latest = latest_version(project)
+    version = version or status(project).suggested
+    if latest is not None and version <= latest:
+        raise PrintbenchError(f"Version must be newer than {latest}")
+    if git._exec(["merge-base", "--is-ancestor", "main", wip], check=False).returncode != 0:
+        raise PrintbenchError("main moved since work started; cannot save safely")
+    old_main = git.run("rev-parse", "--verify", "refs/heads/main")
+    wip_sha = git.run("rev-parse", "--verify", f"refs/heads/{wip}")
+    title = f"Version {version}"
+    messages = ["-m", title] + (["-m", note] if note else [])
+    new = git.run("commit-tree", f"{wip_sha}^{{tree}}", "-p", old_main, "-p", wip_sha, *messages)
+    git.run("update-ref", "refs/heads/main", new, old_main)
+    git.run("tag", "-a", str(version), "-m", note or title, new)
+    git.run("switch", "main")
+    git.run("branch", "-D", wip)
+    _reload_meta(project)
+    return version
+
+
+def discard(project) -> None:
+    """Throw away all work in progress and return to main."""
+    git = project.git
+    wip = git.wip_branch()
+    if wip is None and not git.has_changes():
+        raise PrintbenchError("Nothing to discard")
+    git.run("switch", "-f", "main")
+    git.run("clean", "-fd")
+    if wip is not None:
+        git.run("branch", "-D", wip)
+    _reload_meta(project)
+
+
+def _valid_folder(folder) -> bool:
+    return (isinstance(folder, str) and bool(folder) and not folder.startswith((".", "-"))
+            and "/" not in folder and "\\" not in folder)
+
+
+def restore(project, model: str, version: Version) -> None:
+    """Replace one model's folder with its content at a saved version, as work in progress."""
+    git = project.git
+    tag = str(version)
+    if git._exec(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"], check=False).returncode != 0:
+        raise PrintbenchError(f"Version {version} not found")
+    try:
+        data = json.loads(git.show(f"refs/tags/{tag}:{_META}").decode("utf-8"))
+    except (PrintbenchError, ValueError):
+        data = {}
+    found = next((m for m in data.get("models", [])
+                  if model in (m.get("name"), m.get("folder"))), None)
+    if found is None or not _valid_folder(found.get("folder")):
+        raise PrintbenchError(f"Model {model} not in {version}")
+    folder = found["folder"]
+    had_wip = git.wip_branch() is not None
+    before_committed = commit_turn(project, "Before restore")
+    wip = ensure_wip(project)
+    git.run("rm", "-r", "-q", "--ignore-unmatch", "--", folder)
+    if git.run("ls-tree", "-d", "--name-only", f"refs/tags/{tag}", "--", folder):
+        git.run("checkout", f"refs/tags/{tag}", "--", folder)
+    restored = git.commit_all(f"Restore {found.get('name', folder)} from {version}")
+    if not (had_wip or before_committed or restored):
+        # Identical content: drop the empty work-in-progress branch this call created.
+        git.run("switch", "main")
+        git.run("branch", "-D", wip)
+    _reload_meta(project)
