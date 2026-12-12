@@ -5,7 +5,10 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from printbench import install
+from printbench.config import Config, save_config
 from printbench.install import bin_dir, install_addon, mod_dir, setup, sync, write_stub
 from tests.helpers import REPO, TempEnv
 
@@ -121,6 +124,116 @@ class InstallTest(unittest.TestCase):
         from printbench.config import load_config
         self.assertEqual(load_config().freecad_app,
                          os.path.expanduser("~/Apps/FreeCAD.app"))
+
+
+class ModDirTest(unittest.TestCase):
+    """Where the bridge goes when PRINTBENCH_FREECAD_MOD is not set."""
+
+    def setUp(self):
+        self.env = TempEnv().__enter__()
+        self.addCleanup(self.env.__exit__)
+        root = self.env.root
+        self.home = root / "home"
+        self.home.mkdir()
+        self.path_dir = root / "path"
+        self.path_dir.mkdir()
+        patcher = mock.patch.dict(os.environ, {"HOME": str(self.home),
+                                               "PATH": str(self.path_dir)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        del os.environ["PRINTBENCH_FREECAD_MOD"]
+        self.data = install._freecad_data_dir()
+        self.assertTrue(str(self.data).startswith(str(self.home)))
+        self.app = root / "FreeCAD.app"
+        save_config(Config(freecad_app=str(self.app)))
+        self.calls = root / "calls"
+        self.user_dir = root / "fc user \u017c" / "v9-9"
+
+    def fake_freecadcmd(self, path, body=None):
+        """A freecadcmd that runs python -c with a FreeCAD module answering
+        getUserAppDataDir(), and counts its runs."""
+        fake_mod = self.env.root / "fakefc"
+        fake_mod.mkdir(exist_ok=True)
+        (fake_mod / "FreeCAD.py").write_text(
+            "print('FreeCAD 9.9 banner')\n"
+            f"def getUserAppDataDir():\n    return {str(self.user_dir) + '/'!r}\n",
+            encoding="utf-8")
+        if body is None:
+            body = f'PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="{fake_mod}" exec "{sys.executable}" "$@"'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'#!/bin/sh\necho x >> "{self.calls}"\n{body}\n', encoding="utf-8")
+        path.chmod(0o755)
+
+    def runs(self):
+        return len(self.calls.read_text().splitlines()) if self.calls.exists() else 0
+
+    def cached(self):
+        f = Path(os.environ["PRINTBENCH_CONFIG_DIR"]) / "install.json"
+        return json.loads(f.read_text(encoding="utf-8")).get("mod_dir") if f.exists() else None
+
+    def test_env_override_wins(self):
+        self.fake_freecadcmd(self.app / "Contents" / "Resources" / "bin" / "freecadcmd")
+        os.environ["PRINTBENCH_FREECAD_MOD"] = str(self.env.root / "mine")
+        self.assertEqual(mod_dir(), self.env.root / "mine")
+        self.assertEqual(self.runs(), 0)
+
+    def test_asks_freecad_in_app_bundle_and_caches(self):
+        self.fake_freecadcmd(self.app / "Contents" / "Resources" / "bin" / "freecadcmd")
+        (self.data / "v1-1").mkdir(parents=True)
+        self.assertEqual(mod_dir(), self.user_dir / "Mod")
+        self.assertEqual(self.cached(), str(self.user_dir / "Mod"))
+        self.assertEqual(mod_dir(), self.user_dir / "Mod")
+        self.assertEqual(self.runs(), 1)
+        self.assertEqual(mod_dir(refresh=True), self.user_dir / "Mod")
+        self.assertEqual(self.runs(), 2)
+
+    def test_asks_freecadcmd_on_path(self):
+        self.fake_freecadcmd(self.path_dir / "freecadcmd")
+        self.assertEqual(mod_dir(), self.user_dir / "Mod")
+
+    def test_failing_freecad_falls_back_to_newest_versioned_folder(self):
+        self.fake_freecadcmd(self.path_dir / "freecadcmd", body="exit 1")
+        for name in ("v0-21", "v1-9", "v1-10", "vlatest"):
+            (self.data / name).mkdir(parents=True)
+        (self.data / "v2-0").write_text("not a folder")
+        self.assertEqual(mod_dir(), self.data / "v1-10" / "Mod")
+        self.assertIsNone(self.cached())
+
+    def test_slow_freecad_times_out(self):
+        self.fake_freecadcmd(self.path_dir / "freecadcmd", body="exec sleep 5")
+        with mock.patch.object(install, "_ASK_TIMEOUT", 0.3):
+            self.assertEqual(mod_dir(), self.data / "Mod")
+
+    def test_no_freecad_no_versioned_folder_uses_legacy(self):
+        self.assertEqual(mod_dir(), self.data / "Mod")
+
+    def test_newer_versioned_folder_outdates_cache(self):
+        self.user_dir = self.data / "v1-1"
+        self.user_dir.mkdir(parents=True)
+        self.fake_freecadcmd(self.path_dir / "freecadcmd")
+        self.assertEqual(mod_dir(), self.data / "v1-1" / "Mod")
+        self.assertEqual(mod_dir(), self.data / "v1-1" / "Mod")
+        self.assertEqual(self.runs(), 1)
+        self.user_dir = self.data / "v1-2"
+        self.user_dir.mkdir()
+        self.fake_freecadcmd(self.path_dir / "freecadcmd")
+        self.assertEqual(mod_dir(), self.data / "v1-2" / "Mod")
+        self.assertEqual(self.runs(), 2)
+
+    def test_setup_installs_into_freecads_dir_and_sync_uses_cache(self):
+        self.fake_freecadcmd(self.app / "Contents" / "Resources" / "bin" / "freecadcmd")
+        self.assertIn(RESTART, setup(REPO, None, None))
+        self.assertTrue((self.user_dir / "Mod" / "printbench_bridge" / "InitGui.py").exists())
+        self.assertEqual(self.runs(), 1)
+        stale = self.user_dir / ".printbench_bridge.new"
+        stale.mkdir()
+        self.assertEqual(sync(REPO), [])
+        self.assertFalse(stale.exists())
+        self.assertEqual(self.runs(), 1)
+        self.assertEqual(json.loads((Path(os.environ["PRINTBENCH_CONFIG_DIR"]) / "install.json")
+                                    .read_text(encoding="utf-8"))["plugin_root"], str(REPO))
+        setup(REPO, None, None)
+        self.assertEqual(self.runs(), 2)
 
 
 if __name__ == "__main__":

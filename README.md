@@ -14,6 +14,8 @@ claude plugin install print-bench@print-bench
 ```
 Then run `/print-bench:setup` in Claude Code. **Restart FreeCAD after setup** so it loads the bridge addon.
 
+Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` folder (for FreeCAD 1.1 on macOS: `~/Library/Application Support/FreeCAD/v1-1/Mod`). Set `PRINTBENCH_FREECAD_MOD` to use another folder. After a FreeCAD upgrade, start the new FreeCAD once; the next Claude Code session installs the bridge in its folder (or run `/print-bench:setup` again).
+
 ## Daily flow
 1. `/print-bench:new My project` creates the project folder and git repo.
 2. Start a Claude Code session in that folder and ask for a design. The agent exports `.FCStd`, `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.

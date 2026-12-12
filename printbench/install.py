@@ -1,10 +1,13 @@
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-from printbench.config import config_dir, load_config, save_config
+from printbench.config import DEFAULT_FREECAD_APP, config_dir, load_config, save_config
+from printbench.errors import PrintbenchError
 
 RESTART_LINE = "Restart FreeCAD to load the print-bench bridge."
 
@@ -20,13 +23,92 @@ exec "$root/bin/printbench" "$@"
 """
 
 
-def mod_dir() -> Path:
+# freecadcmd prints a banner; the marker finds our line among it.
+_ASK_MARK = "PRINTBENCH_USER_DIR="
+_ASK = f"import FreeCAD;print({_ASK_MARK!r} + FreeCAD.getUserAppDataDir())"
+_ASK_TIMEOUT = 20  # seconds; stays below the SessionStart hook's 30 s timeout
+_VERSIONED = re.compile(r"v([0-9]+)-([0-9]+)")  # FreeCAD >= 1.1: v1-1, v1-2, ...
+
+
+def _freecad_data_dir() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "FreeCAD"
+    return Path.home() / ".local" / "share" / "FreeCAD"
+
+
+def _newest_versioned(data: Path):
+    """The v<major>-<minor> folder with the highest version in `data`, or None."""
+    best = None
+    try:
+        entries = list(data.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        m = _VERSIONED.fullmatch(entry.name)
+        if m and entry.is_dir():
+            key = (int(m[1]), int(m[2]))
+            if best is None or key > best[0]:
+                best = (key, entry)
+    return best[1] if best else None
+
+
+def _freecadcmd():
+    try:
+        app = load_config().freecad_app
+    except PrintbenchError:
+        app = DEFAULT_FREECAD_APP
+    bundled = Path(os.path.expanduser(app)) / "Contents" / "Resources" / "bin" / "freecadcmd"
+    if bundled.is_file() and os.access(bundled, os.X_OK):
+        return str(bundled)
+    return shutil.which("freecadcmd") or shutil.which("FreeCADCmd")
+
+
+def _ask_freecad():
+    """FreeCAD's own user Mod folder (getUserAppDataDir()/Mod), or None."""
+    exe = _freecadcmd()
+    if exe is None:
+        return None
+    try:
+        r = subprocess.run([exe, "-c", _ASK], stdin=subprocess.DEVNULL, capture_output=True,
+                           encoding="utf-8", errors="replace", timeout=_ASK_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in r.stdout.splitlines():
+        if line.startswith(_ASK_MARK) and line[len(_ASK_MARK):].strip():
+            return Path(line[len(_ASK_MARK):].strip()) / "Mod"
+    return None
+
+
+def _outdated(cached: Path) -> bool:
+    """A newer versioned FreeCAD folder appeared since FreeCAD was asked (an upgrade)."""
+    data = _freecad_data_dir()
+    newest = _newest_versioned(data)
+    user = cached.parent
+    if newest is None or user == newest:
+        return False
+    if user == data:
+        return True
+    m = _VERSIONED.fullmatch(user.name)
+    newest_key = tuple(int(g) for g in _VERSIONED.fullmatch(newest.name).groups())
+    return user.parent == data and m is not None and (int(m[1]), int(m[2])) < newest_key
+
+
+def mod_dir(refresh: bool = False) -> Path:
+    """FreeCAD's user Mod folder, in this order: env PRINTBENCH_FREECAD_MOD; FreeCAD's
+    own answer (cached in install.json; `refresh` asks again); the newest v<X>-<Y> data
+    folder; the legacy unversioned data folder."""
     env = os.environ.get("PRINTBENCH_FREECAD_MOD")
     if env:
         return Path(env)
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "FreeCAD" / "Mod"
-    return Path.home() / ".local" / "share" / "FreeCAD" / "Mod"
+    cached = None if refresh else _read_install().get("mod_dir")
+    if isinstance(cached, str) and cached and not _outdated(Path(cached)):
+        return Path(cached)
+    asked = _ask_freecad()
+    if asked is not None:
+        _write_install({**_read_install(), "mod_dir": str(asked)})
+        return asked
+    data = _freecad_data_dir()
+    return (_newest_versioned(data) or data) / "Mod"
 
 
 def bin_dir() -> Path:
@@ -41,18 +123,19 @@ def _version(folder: Path) -> "str | None":
         return None
 
 
-def install_addon(plugin_root: Path) -> bool:
+def install_addon(plugin_root: Path, mod: "Path | None" = None) -> bool:
+    mod = mod or mod_dir()
     src = Path(plugin_root) / "freecad_addon"
-    dest = mod_dir() / "printbench_bridge"
+    dest = mod / "printbench_bridge"
     # FreeCAD loads every entry in Mod/, so the temp copy lives beside Mod, not in it.
-    tmp = mod_dir().parent / ".printbench_bridge.new"
-    for stale in (tmp, mod_dir() / ".printbench_bridge.new"):
+    tmp = mod.parent / ".printbench_bridge.new"
+    for stale in (tmp, mod / ".printbench_bridge.new"):
         if stale.exists():
             shutil.rmtree(stale)
     bundled = _version(src)
     if bundled is not None and _version(dest) == bundled:
         return False
-    mod_dir().mkdir(parents=True, exist_ok=True)
+    mod.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src, tmp, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     if dest.exists():
         shutil.rmtree(dest)
@@ -60,12 +143,23 @@ def install_addon(plugin_root: Path) -> bool:
     return True
 
 
-def write_stub(plugin_root: Path) -> Path:
+def _read_install() -> dict:
+    try:
+        data = json.loads((config_dir() / "install.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_install(data: dict) -> None:
     config_dir().mkdir(parents=True, exist_ok=True)
     # One key per line and non-ASCII kept literal: the stub reads plugin_root with sed.
     (config_dir() / "install.json").write_text(
-        json.dumps({"plugin_root": str(plugin_root)}, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8")
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def write_stub(plugin_root: Path) -> Path:
+    _write_install({**_read_install(), "plugin_root": str(plugin_root)})
     bin_dir().mkdir(parents=True, exist_ok=True)
     stub = bin_dir() / "printbench"
     stub.write_text(_STUB, encoding="utf-8")
@@ -81,11 +175,12 @@ def setup(plugin_root: Path, projects_dir: "str | None", freecad_app: "str | Non
         cfg.freecad_app = os.path.expanduser(freecad_app)
     save_config(cfg)
     lines = []
-    copied = install_addon(plugin_root)
+    mod = mod_dir(refresh=True)
+    copied = install_addon(plugin_root, mod)
     stub = write_stub(plugin_root)
     lines.append(f"Installed {stub}")
     if copied:
-        lines.append(f"Installed FreeCAD bridge in {mod_dir() / 'printbench_bridge'}")
+        lines.append(f"Installed FreeCAD bridge in {mod / 'printbench_bridge'}")
         lines.append(RESTART_LINE)
     else:
         lines.append("FreeCAD bridge is up to date.")
