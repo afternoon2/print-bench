@@ -1,0 +1,63 @@
+import subprocess
+from pathlib import Path
+
+from printbench.errors import PrintbenchError
+
+_IDENTITY_SUBCOMMANDS = ("commit", "tag", "commit-tree")
+_FALLBACK_IDENTITY = ["-c", "user.name=printbench", "-c", "user.email=printbench@localhost"]
+
+
+class Git:
+    """Thin wrapper around the git binary for one repository."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+
+    def _has_identity(self) -> bool:
+        r = subprocess.run(["git", "config", "user.email"], cwd=self.root,
+                           capture_output=True, text=True)
+        return r.returncode == 0 and bool(r.stdout.strip())
+
+    def _exec(self, args, check: bool):
+        """Run git; for commit, tag and commit-tree, add fallback identity flags
+        automatically when the repo has no user.email configured."""
+        cmd = ["git"]
+        if args and args[0] in _IDENTITY_SUBCOMMANDS and not self._has_identity():
+            cmd += _FALLBACK_IDENTITY
+        cmd += list(args)
+        r = subprocess.run(cmd, cwd=self.root, capture_output=True)
+        if check and r.returncode != 0:
+            err = r.stderr.decode("utf-8", "replace").strip().splitlines()
+            raise PrintbenchError(f"git {' '.join(args)}: {err[0] if err else 'failed'}")
+        return r
+
+    def run(self, *args, check: bool = True) -> str:
+        """Return stdout stripped. Identity fallback is automatic (see _exec)."""
+        return self._exec(args, check).stdout.decode("utf-8", "replace").strip()
+
+    def init_main(self) -> None:
+        self.run("init", "-b", "main")
+
+    def commit_all(self, message: str) -> bool:
+        self.run("add", "-A")
+        if self._exec(["diff", "--cached", "--quiet"], check=False).returncode == 0:
+            return False
+        self.run("commit", "-m", message)
+        return True
+
+    def current_branch(self) -> str:
+        return self.run("rev-parse", "--abbrev-ref", "HEAD")
+
+    def wip_branch(self):
+        out = self.run("for-each-ref", "--format=%(refname:short)", "refs/heads/wip/")
+        names = out.splitlines()
+        return names[0] if names else None
+
+    def has_changes(self) -> bool:
+        return bool(self.run("status", "--porcelain"))
+
+    def tags(self) -> list:
+        return self.run("tag", "--list").splitlines()
+
+    def show(self, rev_path: str) -> bytes:
+        return self._exec(["show", rev_path], check=True).stdout

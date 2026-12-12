@@ -3,7 +3,10 @@ import sys
 
 from printbench import __version__
 from printbench.config import FILAMENTS, Printer, load_config, save_config
+from pathlib import Path
+
 from printbench.errors import PrintbenchError
+from printbench.project import add_model, create_project, find_project
 
 
 def _printer_add(args) -> int:
@@ -76,11 +79,44 @@ def add_printer_commands(subparsers) -> None:
     rm.set_defaults(func=_printer_remove)
 
 
+def _new(args) -> int:
+    cfg = load_config()
+    if not cfg.printers:
+        raise PrintbenchError("No printers configured. Run: printbench printer add ...")
+    project = create_project(cfg, args.name, args.printer)
+    print(project.root)
+    return 0
+
+
+def _model_add(args) -> int:
+    project = find_project(Path.cwd())
+    if project is None:
+        raise PrintbenchError("Not inside a print-bench project")
+    model = add_model(project, args.name, args.filament)
+    print(f"Added model {model.name} in {project.root / model.folder}")
+    return 0
+
+
+def add_project_commands(subparsers) -> None:
+    new = subparsers.add_parser("new", help="create a project")
+    new.add_argument("name")
+    new.add_argument("--printer")
+    new.set_defaults(func=_new)
+
+    model = subparsers.add_parser("model", help="manage models in a project")
+    sub = model.add_subparsers(dest="model_command", required=True)
+    add = sub.add_parser("add", help="add a model")
+    add.add_argument("name")
+    add.add_argument("--filament", default="PLA")
+    add.set_defaults(func=_model_add)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="printbench")
     parser.add_argument("--version", action="version", version=__version__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     add_printer_commands(subparsers)
+    add_project_commands(subparsers)
     return parser
 
 
