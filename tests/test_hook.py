@@ -55,6 +55,29 @@ class HookTest(unittest.TestCase):
         self.assertRegex(git(p.root, "rev-parse", "--abbrev-ref", "HEAD"), r"^wip/")
         self.assertFalse((p.root / ".git" / "printbench-prompt").exists())
 
+    def test_linked_worktree_prompt_and_stop(self):
+        p = self.project()
+        wt = self.env.root / "wt"
+        git(p.root, "worktree", "add", "-q", "-b", "feature", str(wt))
+        r = run_hook("prompt", wt, '{"prompt":"add a lip"}')
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        prompt = wt / git(wt, "rev-parse", "--git-path", "printbench-prompt")
+        self.assertEqual(prompt.read_text(), "add a lip")
+        self.assertFalse((p.root / ".git" / "printbench-prompt").exists())
+        log = wt / git(wt, "rev-parse", "--git-path", "printbench-hook.log")
+        self.assertFalse(log.exists() and log.read_text().strip(), "prompt hook logged an error")
+        r = run_hook("stop", wt)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(prompt.exists())
+
+    def test_unwritable_log_is_silent_and_still_commits(self):
+        p = self.project()
+        (p.root / ".git" / "printbench-hook.log").mkdir()
+        run_hook("prompt", p.root, '{"prompt":"add a lip"}')
+        r = run_hook("stop", p.root)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(git(p.root, "log", "-1", "--format=%s"), "add a lip")
+
     def test_bad_prompt_json_ignored(self):
         p = self.project()
         for body in ("not json", '{"prompt": 5}', "{}"):

@@ -107,6 +107,23 @@ class WorkTest(ProjectTestCase):
         self.assertIn("Work in progress: 1 turn, changed: vertical", out)
         self.assertIn("Unsaved changes not yet in a turn: vertical", out)
 
+    def test_cli_status_warns_when_history_is_off(self):
+        warning = "Warning: automatic history is off here"
+        self.assertNotIn(warning, run_cli("status", cwd=self.p.root).stdout)
+        wt = self.env.root / "wt"
+        git(self.p.root, "worktree", "add", "-q", "-b", "feature", str(wt))
+        out = run_cli("status", cwd=wt).stdout
+        self.assertIn(f"{warning}: this folder is a linked git worktree", out)
+        self.assertEqual(sum(warning in l for l in out.splitlines()), 1)
+        git(self.p.root, "worktree", "remove", str(wt))
+        git(self.p.root, "switch", "-q", "feature")
+        self.assertIn(f"{warning}: branch feature is not main or a work-in-progress branch",
+                      run_cli("status", cwd=self.p.root).stdout)
+        git(self.p.root, "switch", "-q", "main")
+        self.change()
+        commit_turn(self.p, "one")
+        self.assertNotIn(warning, run_cli("status", cwd=self.p.root).stdout)
+
     def test_cli_commit_turn_uses_prompt_file_and_deletes_it(self):
         self.change()
         f = self.env.root / "prompt.txt"

@@ -70,6 +70,7 @@ class Status:
     suggested: object = None
     uncommitted: bool = False
     unsaved: list = field(default_factory=list)
+    history_off: "str | None" = None
 
 
 def _folders(project, ref: str) -> list:
@@ -100,9 +101,24 @@ def _unsaved(project, folders) -> list:
     return found
 
 
+def history_off(project) -> "str | None":
+    """Why the per-turn commits cannot run in this folder, or None when they can."""
+    git = project.git
+    if git.is_linked_worktree():
+        return ("this folder is a linked git worktree; "
+                "open the project folder itself, without worktree isolation")
+    branch = git.current_branch()
+    if branch == "HEAD":
+        return "no branch is checked out; switch to main"
+    if branch != "main" and not branch.startswith("wip/"):
+        return f"branch {branch} is not main or a work-in-progress branch; switch to main"
+    return None
+
+
 def status(project) -> Status:
     git = project.git
-    st = Status(latest=latest_version(project), wip=git.wip_branch())
+    st = Status(latest=latest_version(project), wip=git.wip_branch(),
+                history_off=history_off(project))
     main_folders = set(_folders(project, "main"))
     current = [m.folder for m in project.meta.models]
     st.unsaved = _unsaved(project, main_folders.union(current))

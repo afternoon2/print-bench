@@ -153,6 +153,8 @@ def _status(args) -> int:
         print(f"Unsaved changes not yet in a turn: {', '.join(st.unsaved)}")
     if st.suggested is not None:
         print(f"Suggested next version: {st.suggested}")
+    if st.history_off:
+        print(f"Warning: automatic history is off here: {st.history_off}.")
     return 0
 
 
@@ -280,7 +282,7 @@ def _hook_prompt(args) -> int:
     project = find_project(Path.cwd())
     if not isinstance(prompt, str) or project is None:
         return 0
-    (project.root / ".git" / "printbench-prompt").write_text(prompt, encoding="utf-8")
+    project.git.git_path("printbench-prompt").write_text(prompt, encoding="utf-8")
     return 0
 
 

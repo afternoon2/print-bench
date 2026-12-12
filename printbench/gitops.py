@@ -61,6 +61,15 @@ class Git:
         names = out.splitlines()
         return names[0] if names else None
 
+    def git_path(self, name: str) -> Path:
+        """A file in this checkout's git dir; works in linked worktrees, where .git is a file."""
+        return self.root / self.run("rev-parse", "--git-path", name)
+
+    def is_linked_worktree(self) -> bool:
+        git_dir = (self.root / self.run("rev-parse", "--git-dir")).resolve()
+        common = (self.root / self.run("rev-parse", "--git-common-dir")).resolve()
+        return git_dir != common
+
     def has_changes(self) -> bool:
         return bool(self.run("status", "--porcelain"))
 

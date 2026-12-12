@@ -22,4 +22,5 @@ description: Use when designing or changing a 3D-printable model in a print-benc
 - Each turn that changes files becomes one commit on a work-in-progress branch. Saved versions are numbered `X.Y.Z`, starting at `1.0.0`.
 - Commands for the user: `printbench status`, `printbench save-version`, `printbench discard`, `printbench restore`, `printbench versions`, `printbench list`, `printbench open-in-slicer`.
 - Before `discard` or `restore`, close the model's document with `close_model`, so FreeCAD cannot overwrite the files.
+- Work in the project folder itself, never in a git worktree (no worktree isolation): history only runs there, on `main` or the work-in-progress branch. If `printbench status` warns that automatic history is off, tell the user why and ask them to reopen the project folder.
 - Outside Claude Code, hooks do not run. Run `printbench commit-turn` at the end of each turn.

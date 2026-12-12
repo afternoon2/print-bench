@@ -18,7 +18,7 @@ Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` fold
 
 ## Daily flow
 1. `/print-bench:new My project` creates the project folder and git repo.
-2. Start a Claude Code session in that folder and ask for a design. The agent exports `.FCStd`, `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.
+2. Start a Claude Code session in that folder (the project folder itself, without worktree isolation: automatic history does not run in a linked git worktree or on another branch, and `printbench status` warns about it) and ask for a design. The agent exports `.FCStd`, `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.
 3. `/print-bench:save-version` saves the work as a version (it suggests the number and asks for a note).
 4. `/print-bench:discard` throws the work in progress away; `/print-bench:restore <model> <X.Y.Z>` brings a model back from a version; `/print-bench:slicer <model>` opens its `.3mf` in your slicer.
 
