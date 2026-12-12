@@ -62,8 +62,10 @@ def install_addon(plugin_root: Path) -> bool:
 
 def write_stub(plugin_root: Path) -> Path:
     config_dir().mkdir(parents=True, exist_ok=True)
+    # One key per line and non-ASCII kept literal: the stub reads plugin_root with sed.
     (config_dir() / "install.json").write_text(
-        json.dumps({"plugin_root": str(plugin_root)}) + "\n", encoding="utf-8")
+        json.dumps({"plugin_root": str(plugin_root)}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8")
     bin_dir().mkdir(parents=True, exist_ok=True)
     stub = bin_dir() / "printbench"
     stub.write_text(_STUB, encoding="utf-8")
@@ -76,7 +78,7 @@ def setup(plugin_root: Path, projects_dir: "str | None", freecad_app: "str | Non
     if projects_dir:
         cfg.projects_dir = projects_dir
     if freecad_app:
-        cfg.freecad_app = freecad_app
+        cfg.freecad_app = os.path.expanduser(freecad_app)
     save_config(cfg)
     lines = []
     copied = install_addon(plugin_root)

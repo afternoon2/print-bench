@@ -11,13 +11,14 @@ find_python() {
     if [ -f "$_cfg" ]; then
         _app=$(sed -n 's/.*"freecad_app"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_cfg" | head -n 1)
     fi
-    [ -n "$_app" ] || _app="/Applications/FreeCAD.app"
-
-    _cand="$_app/Contents/Resources/bin/python"
-    if [ -x "$_cand" ]; then
-        echo "$_cand"
-        return 0
-    fi
+    for _a in "$_app" /Applications/FreeCAD.app; do
+        [ -n "$_a" ] || continue
+        _cand="$_a/Contents/Resources/bin/python"
+        if [ -x "$_cand" ]; then
+            echo "$_cand"
+            return 0
+        fi
+    done
 
     _cand=$(command -v python3 2>/dev/null || true)
     if [ -n "$_cand" ] && "$_cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)' 2>/dev/null; then

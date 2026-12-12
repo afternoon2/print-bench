@@ -112,4 +112,5 @@ def save_config(cfg: Config) -> None:
         "default_printer": cfg.default_printer,
         "printers": [p.to_dict() for p in cfg.printers],
     }
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    # Keep non-ASCII paths literal: lib/find-python.sh reads freecad_app with sed.
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

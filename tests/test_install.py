@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -92,6 +93,34 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("print-bench moved; run /print-bench:setup or 'printbench setup' again",
                       r.stderr + r.stdout)
+
+    def test_stub_and_launcher_with_non_ascii_paths(self):
+        root = self.env.root / "\u017c\u00f3\u0142w plugin"
+        for part in ("bin", "lib", "printbench", "freecad_addon"):
+            shutil.copytree(REPO / part, root / part,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        app = self.env.root / "Aplikacje \u017c" / "FreeCAD.app"
+        fake = app / "Contents" / "Resources" / "bin" / "python"
+        fake.parent.mkdir(parents=True)
+        marker = self.env.root / "fake-python-used"
+        fake.write_text(f'#!/bin/sh\n: > "{marker}"\nexec "{sys.executable}" "$@"\n',
+                        encoding="utf-8")
+        fake.chmod(0o755)
+        setup(root, None, str(app))
+        env = {k: v for k, v in os.environ.items() if k != "PRINTBENCH_PYTHON"}
+        r = subprocess.run([str(bin_dir() / "printbench"), "--version"],
+                           env=env, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "0.1.0", ""))
+        self.assertTrue(marker.exists(), "configured FreeCAD's python was not used")
+        for name in ("install.json", "config.json"):
+            text = (Path(os.environ["PRINTBENCH_CONFIG_DIR"]) / name).read_text(encoding="utf-8")
+            self.assertNotIn("\\u", text)
+
+    def test_setup_expands_freecad_app(self):
+        setup(REPO, None, "~/Apps/FreeCAD.app")
+        from printbench.config import load_config
+        self.assertEqual(load_config().freecad_app,
+                         os.path.expanduser("~/Apps/FreeCAD.app"))
 
 
 if __name__ == "__main__":
