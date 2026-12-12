@@ -1,0 +1,75 @@
+"""XML-RPC client for the FreeCAD addon (stdlib only)."""
+
+import socket
+import xmlrpc.client
+
+
+class FreeCADConnectionError(Exception):
+    pass
+
+
+def _unreachable(host, port, cause):
+    return FreeCADConnectionError(
+        f"FreeCAD GUI not reachable on {host}:{port} ({cause}). "
+        "Is FreeCAD open with the print-bench bridge addon installed? "
+        "Otherwise use the run_headless tool for batch operations."
+    )
+
+
+class _TimeoutTransport(xmlrpc.client.Transport):
+    """Transport that applies a per-connection timeout instead of relying
+    on the process-global socket default timeout."""
+
+    def __init__(self, timeout):
+        super().__init__()
+        self._timeout = timeout
+
+    def make_connection(self, host):
+        conn = super().make_connection(host)
+        conn.timeout = self._timeout
+        return conn
+
+
+class FreeCADRPCClient:
+    def __init__(self, host="127.0.0.1", port=9876, timeout=60):
+        self.host = host
+        self.port = int(port)
+        self.timeout = timeout
+        self._uri = f"http://{host}:{self.port}/"
+
+    def _proxy(self):
+        # A fresh proxy per call keeps timeouts simple and avoids stale sockets.
+        transport = _TimeoutTransport(self.timeout)
+        proxy = xmlrpc.client.ServerProxy(
+            self._uri, allow_none=True, transport=transport)
+        return proxy
+
+    def _call(self, method, *args):
+        try:
+            proxy = self._proxy()
+            return getattr(proxy, method)(*args)
+        except (ConnectionError, socket.timeout, OSError) as exc:
+            raise _unreachable(self.host, self.port, exc) from exc
+        except xmlrpc.client.ProtocolError as exc:
+            raise _unreachable(self.host, self.port, exc) from exc
+
+    def ping(self):
+        return self._call("ping")
+
+    def run_python(self, code):
+        return self._call("run_python", code)
+
+    def get_screenshot(self, view, width, height):
+        return self._call("get_screenshot", view, width, height)
+
+    def get_objects(self, doc=None):
+        return self._call("get_objects", doc)
+
+    def get_document_info(self):
+        return self._call("get_document_info")
+
+    def export_model(self, fcstd, stl, threemf):
+        return self._call("export_model", fcstd, stl, threemf)
+
+    def close_document(self, fcstd):
+        return self._call("close_document", fcstd)
