@@ -43,7 +43,7 @@ The same actions exist as `printbench` subcommands; run `printbench --help`.
 4. Without Claude Code hooks, the agent runs `printbench commit-turn` at the end of each turn.
 
 ## Coexisting with standalone freecad-mcp
-print-bench ships its own server (`printbench-freecad`) and bridge addon (`Mod/printbench_bridge`, port 9876, override with `PRINTBENCH_PORT`). It never touches an existing `Mod/freecad_mcp` or a `freecad` MCP server you have configured. The standalone bridge also defaults to port 9876, so run only one bridge at a time, or set `PRINTBENCH_PORT` to another value.
+print-bench ships its own server (`printbench-freecad`) and bridge addon (`Mod/printbench_bridge`, port 9876, override with `PRINTBENCH_PORT`). It never touches an existing `Mod/freecad_mcp` or a `freecad` MCP server you have configured. The standalone freecad-mcp bridge uses port 9875 by default and print-bench's bridge uses 9876, so both can run side by side. If you change either port, keep them different (`PRINTBENCH_PORT` for print-bench).
 
 ## Tests
 ```
