@@ -1,0 +1,38 @@
+#!/bin/sh
+# Single entry point for the Claude Code hooks. Usage: run-hook prompt|stop|session-start
+# Always exits 0 so a failure never blocks the session.
+event="${1:-}"
+
+src="$0"
+while [ -h "$src" ]; do
+    d=$(cd "$(dirname "$src")" && pwd)
+    t=$(readlink "$src")
+    case "$t" in
+        /*) src="$t" ;;
+        *) src="$d/$t" ;;
+    esac
+done
+ROOT=$(dirname "$(cd "$(dirname "$src")" && pwd)")
+PB="$ROOT/bin/printbench"
+
+case "$event" in
+    prompt|stop)
+        dir="${CLAUDE_PROJECT_DIR:-$PWD}"
+        [ -f "$dir/.printbench/project.json" ] || exit 0
+        if [ -d "$dir/.git" ]; then
+            log="$dir/.git/printbench-hook.log"
+        else
+            log=/dev/null
+        fi
+        cd "$dir" || exit 0
+        if [ "$event" = prompt ]; then
+            "$PB" hook-prompt >>"$log" 2>&1
+        else
+            "$PB" commit-turn --prompt-file "$dir/.git/printbench-prompt" </dev/null >>"$log" 2>&1
+        fi
+        ;;
+    session-start)
+        "$PB" sync </dev/null 2>/dev/null
+        ;;
+esac
+exit 0

@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 
 from printbench import __version__
@@ -6,6 +7,7 @@ from printbench.config import FILAMENTS, Printer, load_config, save_config
 from pathlib import Path
 
 from printbench.errors import PrintbenchError
+from printbench.install import setup, sync
 from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project, find_project
 from printbench.versions import Version
@@ -249,6 +251,49 @@ def add_history_commands(subparsers) -> None:
     op.set_defaults(func=_open_in_slicer)
 
 
+def _plugin_root() -> Path:
+    import printbench
+    return Path(printbench.__file__).resolve().parent.parent
+
+
+def _setup(args) -> int:
+    for line in setup(_plugin_root(), args.projects_dir, args.freecad_app):
+        print(line)
+    return 0
+
+
+def _sync(args) -> int:
+    for line in sync(_plugin_root()):
+        print(line)
+    return 0
+
+
+def _hook_prompt(args) -> int:
+    try:
+        data = json.loads(sys.stdin.read())
+    except ValueError:
+        return 0
+    prompt = data.get("prompt") if isinstance(data, dict) else None
+    project = find_project(Path.cwd())
+    if not isinstance(prompt, str) or project is None:
+        return 0
+    (project.root / ".git" / "printbench-prompt").write_text(prompt, encoding="utf-8")
+    return 0
+
+
+def add_install_commands(subparsers) -> None:
+    st = subparsers.add_parser("setup", help="install the FreeCAD bridge and the printbench command")
+    st.add_argument("--projects-dir")
+    st.add_argument("--freecad-app")
+    st.set_defaults(func=_setup)
+
+    sy = subparsers.add_parser("sync", help="refresh the installed bridge and command")
+    sy.set_defaults(func=_sync)
+
+    hp = subparsers.add_parser("hook-prompt", help="(hook) remember the user's prompt")
+    hp.set_defaults(func=_hook_prompt)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="printbench")
     parser.add_argument("--version", action="version", version=__version__)
@@ -257,6 +302,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_project_commands(subparsers)
     add_work_commands(subparsers)
     add_history_commands(subparsers)
+    add_install_commands(subparsers)
     return parser
 
 

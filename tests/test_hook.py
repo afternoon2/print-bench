@@ -1,0 +1,85 @@
+import os
+import subprocess
+import sys
+import unittest
+
+from printbench.config import load_config
+from printbench.project import add_model, create_project
+from tests.helpers import REPO, TempEnv, make_printer, write_config
+
+HOOK = str(REPO / "hooks" / "run-hook")
+
+
+def run_hook(event, cwd, stdin="", **env):
+    e = {**os.environ, "PRINTBENCH_PYTHON": sys.executable, "CLAUDE_PROJECT_DIR": str(cwd), **env}
+    return subprocess.run(["sh", HOOK, event], cwd=cwd, env=e, input=stdin,
+                          capture_output=True, text=True)
+
+
+def git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True).stdout.strip()
+
+
+class HookTest(unittest.TestCase):
+    def setUp(self):
+        self.env = TempEnv().__enter__()
+        self.addCleanup(self.env.__exit__)
+        write_config(self.env, [make_printer()])
+
+    def project(self):
+        p = create_project(load_config(), "Stand", None)
+        add_model(p, "Vertical", "PLA")
+        (p.root / "vertical" / "vertical.stl").write_bytes(b"solid")
+        return p
+
+    def test_outside_project_silent(self):
+        d = self.env.root / "plain"
+        d.mkdir()
+        for ev in ("stop", "prompt"):
+            r = run_hook(ev, d, '{"prompt":"x"}')
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(list(d.iterdir()), [])
+
+    def test_unknown_event(self):
+        r = run_hook("bogus", self.env.root)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def test_prompt_then_stop_commits(self):
+        p = self.project()
+        r = run_hook("prompt", p.root, '{"prompt":"add a lip"}')
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertTrue((p.root / ".git" / "printbench-prompt").exists())
+        r = run_hook("stop", p.root)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(git(p.root, "log", "-1", "--format=%s"), "add a lip")
+        self.assertRegex(git(p.root, "rev-parse", "--abbrev-ref", "HEAD"), r"^wip/")
+        self.assertFalse((p.root / ".git" / "printbench-prompt").exists())
+
+    def test_bad_prompt_json_ignored(self):
+        p = self.project()
+        for body in ("not json", '{"prompt": 5}', "{}"):
+            r = run_hook("prompt", p.root, body)
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertFalse((p.root / ".git" / "printbench-prompt").exists())
+
+    def test_python_failure_logged(self):
+        p = self.project()
+        r = run_hook("stop", p.root, PRINTBENCH_PYTHON="/nonexistent")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        log = p.root / ".git" / "printbench-hook.log"
+        self.assertTrue(log.exists() and log.read_text().strip())
+
+    def test_session_start_silent_when_unchanged(self):
+        r = run_hook("session-start", self.env.root)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("Restart FreeCAD", r.stdout)
+        r = run_hook("session-start", self.env.root)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_session_start_failure_exits_zero(self):
+        r = run_hook("session-start", self.env.root, PRINTBENCH_PYTHON="/nonexistent")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
