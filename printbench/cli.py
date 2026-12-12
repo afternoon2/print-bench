@@ -1,0 +1,93 @@
+import argparse
+import sys
+
+from printbench import __version__
+from printbench.config import FILAMENTS, Printer, load_config, save_config
+from printbench.errors import PrintbenchError
+
+
+def _printer_add(args) -> int:
+    cfg = load_config()
+    if any(p.name == args.name for p in cfg.printers):
+        raise PrintbenchError(f"Printer already exists: {args.name}")
+    filaments = [f.strip() for f in args.filaments.split(",") if f.strip()]
+    printer = Printer(
+        name=args.name,
+        build_volume_mm=list(args.volume),
+        nozzle_mm=args.nozzle,
+        clearance_mm=args.clearance,
+        multi_material=args.multi_material,
+        filaments=filaments,
+    )
+    printer.validate()
+    cfg.printers.append(printer)
+    if args.default or cfg.default_printer is None:
+        cfg.default_printer = printer.name
+    save_config(cfg)
+    print(f"Added printer {printer.name}")
+    return 0
+
+
+def _printer_list(args) -> int:
+    cfg = load_config()
+    if not cfg.printers:
+        print("No printers configured")
+        return 0
+    for p in cfg.printers:
+        x, y, z = p.build_volume_mm
+        mark = " (default)" if p.name == cfg.default_printer else ""
+        print(f"{p.name}{mark}: {x:g}x{y:g}x{z:g} mm, nozzle {p.nozzle_mm:g} mm, "
+              f"clearance {p.clearance_mm:g} mm, filaments: {', '.join(p.filaments)}"
+              f"{', multi-material' if p.multi_material else ''}")
+    return 0
+
+
+def _printer_remove(args) -> int:
+    cfg = load_config()
+    cfg.printer(args.name)  # raises if unknown
+    cfg.printers = [p for p in cfg.printers if p.name != args.name]
+    if cfg.default_printer == args.name:
+        cfg.default_printer = cfg.printers[0].name if cfg.printers else None
+    save_config(cfg)
+    print(f"Removed printer {args.name}")
+    return 0
+
+
+def add_printer_commands(subparsers) -> None:
+    p = subparsers.add_parser("printer", help="manage printer profiles")
+    sub = p.add_subparsers(dest="printer_command", required=True)
+
+    add = sub.add_parser("add", help="add a printer profile")
+    add.add_argument("name")
+    add.add_argument("--volume", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"))
+    add.add_argument("--nozzle", type=float, default=0.4)
+    add.add_argument("--clearance", type=float, default=0.2)
+    add.add_argument("--filaments", default="PLA",
+                     help="comma-separated, from: " + ", ".join(FILAMENTS))
+    add.add_argument("--multi-material", action="store_true")
+    add.add_argument("--default", action="store_true")
+    add.set_defaults(func=_printer_add)
+
+    ls = sub.add_parser("list", help="list printer profiles")
+    ls.set_defaults(func=_printer_list)
+
+    rm = sub.add_parser("remove", help="remove a printer profile")
+    rm.add_argument("name")
+    rm.set_defaults(func=_printer_remove)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="printbench")
+    parser.add_argument("--version", action="version", version=__version__)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    add_printer_commands(subparsers)
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except PrintbenchError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1

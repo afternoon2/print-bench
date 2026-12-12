@@ -1,0 +1,20 @@
+#!/bin/sh
+# Launcher: resolve our real location (following symlinks), pick Python, run the package.
+src="$0"
+while [ -h "$src" ]; do
+    dir=$(cd "$(dirname "$src")" && pwd)
+    target=$(readlink "$src")
+    case "$target" in
+        /*) src="$target" ;;
+        *) src="$dir/$target" ;;
+    esac
+done
+bindir=$(cd "$(dirname "$src")" && pwd)
+root=$(dirname "$bindir")
+
+. "$root/lib/find-python.sh"
+PY=$(find_python) || exit 1
+
+PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec "$PY" -m printbench "$@"
