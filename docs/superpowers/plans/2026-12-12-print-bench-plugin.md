@@ -61,7 +61,7 @@ printbench/install.py     # setup, sync, stub, addon copy
 mcp/freecad_mcp/          # copied server (+ export tools)
 freecad_addon/            # copied addon (+ RPCs, VERSION file, port 9876)
 hooks/hooks.json  hooks/run-hook   # one sh entry point for all hook events
-commands/print-*.md
+commands/*.md
 skills/print-design/SKILL.md
 tests/helpers.py  tests/test_*.py
 README.md
@@ -304,7 +304,7 @@ Material lines: `- PLA: default rules above.` · `- PETG: add 0.1 mm to the fit 
 Facts (Claude Code docs, checked 2026-12-12): manifest `.claude-plugin/plugin.json` (only `name` required); everything else at plugin root; plugin `bin/` is put on the Bash tool's PATH, so `printbench` is callable directly; `hooks/hooks.json` must wrap events in `{"hooks": {...}}`; `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PROJECT_DIR}` are substituted in hook commands, `.mcp.json` command/args/env and command markdown, and exported to hooks and MCP servers, but are **not** set in the Bash tool; plugin commands appear as `/print-bench:<file>`; plugin MCP tools are named `mcp__plugin_print-bench_printbench-freecad__<tool>`; validate with `claude plugin validate .`.
 
 **Files:**
-- Create: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.mcp.json`, `hooks/hooks.json`, `commands/print-{setup,new,list,status,save-version,discard,restore,versions,slicer}.md`, `skills/print-design/SKILL.md`, `README.md`
+- Create: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.mcp.json`, `hooks/hooks.json`, `commands/{setup,new,list,status,save-version,discard,restore,versions,slicer}.md` (shown as `/print-bench:new` etc.; the plugin name already says print), `skills/print-design/SKILL.md`, `README.md`
 - Test: `tests/test_plugin_files.py`
 
 **Interfaces / exact content:**
@@ -313,17 +313,17 @@ Facts (Claude Code docs, checked 2026-12-12): manifest `.claude-plugin/plugin.js
 - `.mcp.json`: `{"mcpServers": {"printbench-freecad": {"command": "${CLAUDE_PLUGIN_ROOT}/mcp/run", "args": []}}}`
 - `hooks/hooks.json`: `UserPromptSubmit` → `"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook" prompt` (timeout 10), `Stop` → `… stop` (timeout 30), `SessionStart` (matcher `startup|resume`) → `… session-start` (timeout 30). Use exec form (`command` + `args`).
 - Commands: each has `description` and, where it takes input, `argument-hint`; `allowed-tools: Bash(printbench *)` (plus the `close_model` MCP tool for discard/restore). Bodies, in order:
-  - `print-setup`: ask the user for projects folder (default `~/Documents/3D Prints`), FreeCAD location (default `/Applications/FreeCAD.app`) and at least one printer (name, build volume, nozzle 0.4, clearance 0.2, filaments, multi-material); run `printbench setup …` and `printbench printer add …`; relay the output (incl. restart-FreeCAD line).
-  - `print-new` (`argument-hint: <project name>`): `printbench new "$ARGUMENTS"` (ask which printer if more than one); then tell the user to start a new session in the printed folder.
-  - `print-list`: inject !`printbench list` and present it.
-  - `print-status`: inject !`printbench status`.
-  - `print-save-version` (`[X.Y.Z] [note]`): run `printbench status`; first make sure the agent's latest change was exported with `export_model`; show the suggested number and ask the user to confirm or change it and add an optional note; run `printbench save-version <v> --note "<note>"`.
-  - `print-discard`: show `printbench status`, ask for explicit confirmation, call `close_model` for each changed model, run `printbench discard`.
-  - `print-restore` (`<model> <X.Y.Z>`): call `close_model` for the model, run `printbench restore`, then tell the user the model is back as work in progress.
-  - `print-versions`: inject !`printbench versions`.
-  - `print-slicer` (`<model> [X.Y.Z]`): run `printbench open-in-slicer`.
+  - `setup`: ask the user for projects folder (default `~/Documents/3D Prints`), FreeCAD location (default `/Applications/FreeCAD.app`) and at least one printer (name, build volume, nozzle 0.4, clearance 0.2, filaments, multi-material); run `printbench setup …` and `printbench printer add …`; relay the output (incl. restart-FreeCAD line).
+  - `new` (`argument-hint: <project name>`): `printbench new "$ARGUMENTS"` (ask which printer if more than one); then tell the user to start a new session in the printed folder.
+  - `list`: inject !`printbench list` and present it.
+  - `status`: inject !`printbench status`.
+  - `save-version` (`[X.Y.Z] [note]`): run `printbench status`; first make sure the agent's latest change was exported with `export_model`; show the suggested number and ask the user to confirm or change it and add an optional note; run `printbench save-version <v> --note "<note>"`.
+  - `discard`: show `printbench status`, ask for explicit confirmation, call `close_model` for each changed model, run `printbench discard`.
+  - `restore` (`<model> <X.Y.Z>`): call `close_model` for the model, run `printbench restore`, then tell the user the model is back as work in progress.
+  - `versions`: inject !`printbench versions`.
+  - `slicer` (`<model> [X.Y.Z]`): run `printbench open-in-slicer`.
 - `SKILL.md` frontmatter: `name: print-design`, `description: Use when designing or changing a 3D-printable model in a print-bench project (a folder with .printbench/project.json) using FreeCAD.` Body covers, briefly: read `AGENTS.md` first; one folder per model, ask if unclear, `printbench model add` for new ones; respect printer and material limits; model parametrically and check with `get_screenshot`; always finish with `export_model`; never run git; how versions/work-in-progress work and which `printbench` commands exist; outside Claude Code run `printbench commit-turn` each turn.
-- `README.md`: what it is; requirements (FreeCAD, git); install (`claude plugin marketplace add afternoon2/print-bench`, `claude plugin install print-bench@print-bench`, then `/print-bench:print-setup`); daily flow; command table; other agent tools (clone, `bin/printbench setup`, register `mcp/run` as an MCP server, load `skills/print-design/SKILL.md`, rely on `AGENTS.md`); coexistence with standalone freecad-mcp (port 9876).
+- `README.md`: what it is; requirements (FreeCAD, git); install (`claude plugin marketplace add afternoon2/print-bench`, `claude plugin install print-bench@print-bench`, then `/print-bench:setup`); daily flow; command table; other agent tools (clone, `bin/printbench setup`, register `mcp/run` as an MCP server, load `skills/print-design/SKILL.md`, rely on `AGENTS.md`); coexistence with standalone freecad-mcp (port 9876).
 
 - [ ] **Step 1: Write failing tests** `test_plugin_files.py`: all JSON files parse; `plugin.json["name"] == marketplace plugins[0]["name"] == "print-bench"`; every hook command path and `.mcp.json` command (after replacing `${CLAUDE_PLUGIN_ROOT}` with the repo root) exists and is executable; hook events are exactly `UserPromptSubmit`, `Stop`, `SessionStart`; each `commands/*.md` starts with `---` and has a `description`; `SKILL.md` frontmatter has `name: print-design` and a `description`; every `printbench <subcommand>` mentioned in commands/skill is a real CLI subcommand (parse `printbench --help`).
 - [ ] **Step 2: Run** → FAIL. **Step 3: Write the files.** **Step 4: Run** full suite → PASS.
