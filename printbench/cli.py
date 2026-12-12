@@ -6,6 +6,7 @@ from printbench.config import FILAMENTS, Printer, load_config, save_config
 from pathlib import Path
 
 from printbench.errors import PrintbenchError
+from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project, find_project
 from printbench.versions import Version
 from printbench.work import commit_turn, discard, restore, save_version, status
@@ -201,6 +202,53 @@ def add_work_commands(subparsers) -> None:
     rs.set_defaults(func=_restore)
 
 
+def _versions(args) -> int:
+    infos = list_versions(_require_project())
+    if not infos:
+        print("No saved versions yet.")
+    for i in infos:
+        line = f"{i.version}  {i.date}"
+        if i.added:
+            line += f"  added {', '.join(i.added)}"
+        if i.note:
+            line += f"  \u2014 {i.note}"
+        print(line)
+    return 0
+
+
+def _list(args) -> int:
+    cfg = load_config()
+    summaries = list_projects(cfg)
+    if not summaries:
+        print(f"No projects yet in {Path(cfg.projects_dir).expanduser()}.")
+        return 0
+    width = max(len(s.name) for s in summaries)
+    for s in summaries:
+        flag = "  \u25cf work in progress" if s.wip else ""
+        latest = str(s.latest) if s.latest else "\u2014"
+        print(f"{s.name.ljust(width)}  {latest:<8}  {', '.join(s.models)}{flag}".rstrip())
+    return 0
+
+
+def _open_in_slicer(args) -> int:
+    version = Version.parse(args.version) if args.version else None
+    print(f"Opened {open_in_slicer(_require_project(), args.model, version)}")
+    return 0
+
+
+def add_history_commands(subparsers) -> None:
+    vs = subparsers.add_parser("versions", help="list saved versions")
+    vs.set_defaults(func=_versions)
+
+    ls = subparsers.add_parser("list", help="list all projects")
+    ls.set_defaults(func=_list)
+
+    op = subparsers.add_parser("open-in-slicer", help="open a model's .3mf in the slicer")
+    op.add_argument("model")
+    op.add_argument("version", nargs="?", metavar="X.Y.Z")
+    op.set_defaults(func=_open_in_slicer)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="printbench")
     parser.add_argument("--version", action="version", version=__version__)
@@ -208,6 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_printer_commands(subparsers)
     add_project_commands(subparsers)
     add_work_commands(subparsers)
+    add_history_commands(subparsers)
     return parser
 
 
