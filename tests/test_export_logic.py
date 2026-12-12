@@ -77,17 +77,18 @@ class DocumentForFileTests(unittest.TestCase):
 
 
 
-def obj(name, visible=True, solids=True, ancestors=(), containers=()):
+def obj(name, visible=True, solids=True, users=(), containers=(), reference=False):
     return {"name": name, "visible": visible, "has_solids": solids,
-            "ancestors": list(ancestors), "containers": list(containers)}
+            "users": list(users), "is_reference": reference,
+            "containers": list(containers)}
 
 
 def body_with_pad(body="Body", pad="Pad", sketch="Sketch", body_visible=True):
     # Pad and Sketch live in the Body; the Pad uses the Sketch.
     return [
         obj(body, visible=body_visible),
-        obj(pad, ancestors=[body], containers=[body]),
-        obj(sketch, visible=False, solids=False, ancestors=[pad, body],
+        obj(pad, users=[body], containers=[body]),
+        obj(sketch, visible=False, solids=False, users=[pad, body],
             containers=[body]),
     ]
 
@@ -105,8 +106,8 @@ class SelectExportObjectsTests(unittest.TestCase):
 
     def test_feature_in_hidden_part_container_is_excluded(self):
         objs = [obj("Part", visible=False, solids=False),
-                obj("Body", ancestors=["Part"], containers=["Part"]),
-                obj("Pad", ancestors=["Body", "Part"], containers=["Body", "Part"])]
+                obj("Body", users=["Part"], containers=["Part"]),
+                obj("Pad", users=["Body"], containers=["Body", "Part"])]
         self.assertEqual(select_export_objects(objs), [])
 
     def test_standalone_box_is_included(self):
@@ -114,14 +115,34 @@ class SelectExportObjectsTests(unittest.TestCase):
 
     def test_cut_with_hidden_inputs_exports_only_cut(self):
         objs = [obj("Cut"),
-                obj("Box", visible=False, ancestors=["Cut"]),
-                obj("Cylinder", visible=False, ancestors=["Cut"])]
+                obj("Box", visible=False, users=["Cut"]),
+                obj("Cylinder", visible=False, users=["Cut"])]
         self.assertEqual(select_export_objects(objs), ["Cut"])
 
     def test_cut_with_visible_inputs_still_exports_only_cut(self):
-        objs = [obj("Cut"), obj("Box", ancestors=["Cut"]),
-                obj("Cylinder", ancestors=["Cut"])]
+        objs = [obj("Cut"), obj("Box", users=["Cut"]),
+                obj("Cylinder", users=["Cut"])]
         self.assertEqual(select_export_objects(objs), ["Cut"])
+
+    def test_use_through_a_hidden_object_still_consumes(self):
+        objs = [obj("Box", users=["Cut"]), obj("Cut", visible=False, users=["Fillet"]),
+                obj("Fillet")]
+        self.assertEqual(select_export_objects(objs), ["Fillet"])
+
+    def test_body_referenced_by_binder_in_other_body_exports_both(self):
+        objs = body_with_pad("Body", "Pad") + body_with_pad("Body001", "Pad001", "Sketch001")
+        objs[0]["users"] = ["Binder"]
+        objs.append(obj("Binder", users=["Body001"], containers=["Body001"],
+                        reference=True))
+        self.assertEqual(select_export_objects(objs), ["Body", "Body001"])
+
+    def test_draft_clone_of_box_exports_both(self):
+        objs = [obj("Box", users=["Clone"]), obj("Clone", reference=True)]
+        self.assertEqual(select_export_objects(objs), ["Box", "Clone"])
+
+    def test_cyclic_users_do_not_loop(self):
+        objs = [obj("A", users=["B"]), obj("B", users=["A"])]
+        self.assertEqual(select_export_objects(objs), [])
 
     def test_objects_without_solids_are_skipped(self):
         objs = [obj("Box"), obj("Sketch", solids=False), obj("Hidden", visible=False)]

@@ -49,6 +49,10 @@ class _MainThreadInvoker(QtCore.QObject):
         return value
 
 
+# Objects that only reference another shape; using them does not consume it.
+_REFERENCE_TYPES = ("PartDesign::ShapeBinder", "PartDesign::SubShapeBinder")
+
+
 def _describe(obj):
     """Describe a document object for select_export_objects.
 
@@ -65,7 +69,10 @@ def _describe(obj):
         "name": obj.Name,
         "visible": bool(getattr(obj, "Visibility", False)),
         "has_solids": bool(shape is not None and shape.Solids),
-        "ancestors": [a.Name for a in obj.InListRecursive],
+        "users": [u.Name for u in obj.InList],
+        "is_reference": (
+            obj.TypeId in _REFERENCE_TYPES
+            or getattr(getattr(obj, "Proxy", None), "Type", None) == "Clone"),
         "containers": containers,
     }
 
