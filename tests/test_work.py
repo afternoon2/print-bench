@@ -242,6 +242,28 @@ class SaveDiscardRestoreTest(ProjectTestCase):
             self.assertEqual(git(self.p.root, "tag", "-l", "--format=%(contents:subject)", "1.0.0"),
                              "first")
 
+    def test_user_hooks_and_signing_do_not_block_commits(self):
+        hooks = self.env.root / "hooks"
+        hooks.mkdir()
+        for name in ("pre-commit", "commit-msg"):
+            (hooks / name).write_text("#!/bin/sh\nexit 1\n")
+            (hooks / name).chmod(0o755)
+        gpg = self.env.root / "fake-gpg"
+        gpg.write_text("#!/bin/sh\nexit 1\n")
+        gpg.chmod(0o755)
+        config = {"core.hooksPath": str(hooks), "commit.gpgsign": "true",
+                  "tag.gpgsign": "true", "gpg.program": str(gpg)}
+        env = {"GIT_CONFIG_COUNT": str(len(config))}
+        for i, (k, v) in enumerate(config.items()):
+            env[f"GIT_CONFIG_KEY_{i}"] = k
+            env[f"GIT_CONFIG_VALUE_{i}"] = v
+        with mock.patch.dict(os.environ, env):
+            self.change()
+            self.assertTrue(commit_turn(self.p, "one"))
+            self.assertEqual(save_version(self.p, None, "first"), Version(1, 0, 0))
+        self.assertEqual(git(self.p.root, "log", "-1", "--format=%s", "main"), "Version 1.0.0")
+        self.assertEqual(git(self.p.root, "cat-file", "-t", "1.0.0"), "tag")
+
     def test_discard_restores_main(self):
         self.save_v1()
         self.write("x.FCBak", b"backup")

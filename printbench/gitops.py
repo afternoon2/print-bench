@@ -5,6 +5,10 @@ from printbench.errors import PrintbenchError
 
 _IDENTITY_SUBCOMMANDS = ("commit", "tag", "commit-tree", "var")
 _FALLBACK_IDENTITY = ["-c", "user.name=printbench", "-c", "user.email=printbench@localhost"]
+# The user's signing setup or hooks must never hang or fail print-bench's own commits and tags.
+_OBJECT_SUBCOMMANDS = ("commit", "tag", "commit-tree", "mktag")
+_NO_SIGN_NO_HOOKS = ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+                     "-c", "core.hooksPath=/dev/null"]
 
 
 class Git:
@@ -20,11 +24,13 @@ class Git:
 
     def _exec(self, args, check: bool, input=None):
         """Run git; for commit, tag, commit-tree and var, add fallback identity flags
-        automatically when the repo has no user.email configured. `input` (str) is sent
-        to stdin."""
+        automatically when the repo has no user.email configured; for commit, tag,
+        commit-tree and mktag, turn off signing and hooks. `input` (str) is sent to stdin."""
         cmd = ["git"]
         if args and args[0] in _IDENTITY_SUBCOMMANDS and not self._has_identity():
             cmd += _FALLBACK_IDENTITY
+        if args and args[0] in _OBJECT_SUBCOMMANDS:
+            cmd += _NO_SIGN_NO_HOOKS
         cmd += list(args)
         r = subprocess.run(cmd, cwd=self.root, capture_output=True,
                            input=None if input is None else input.encode("utf-8"))
