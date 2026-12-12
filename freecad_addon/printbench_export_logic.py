@@ -43,6 +43,16 @@ def choose_document(docs, active, target, target_exists=False):
         "Open or create the model's document first.")
 
 
+# Objects that only reference or copy another shape; using one does not consume
+# it, so a visible original stays exported next to its binder, mirror or clone.
+_REFERENCE_TYPES = ("PartDesign::ShapeBinder", "PartDesign::SubShapeBinder", "Part::Mirroring")
+
+
+def is_reference(type_id, proxy_type):
+    """Whether an object with this TypeId and Proxy.Type only references its input."""
+    return type_id in _REFERENCE_TYPES or proxy_type == "Clone"
+
+
 def select_export_objects(objs):
     """Return the names of the objects to write to STL/3MF, in input order.
 
@@ -51,8 +61,9 @@ def select_export_objects(objs):
       "visible":      its Visibility
       "has_solids":   it has a Shape with at least one solid
       "users":        names of the objects that use it directly (InList)
-      "is_reference": it only references another shape (ShapeBinder,
-                      SubShapeBinder, Draft Clone) and does not consume it
+      "is_reference": it only references or copies another shape (see
+                      is_reference: binders, Part Mirroring, Draft Clone) and
+                      does not consume it
       "containers":   names of the groups that hold it, innermost first
                       (the getParentGeoFeatureGroup chain: Body, App::Part)
 
@@ -61,7 +72,7 @@ def select_export_objects(objs):
     candidate uses it, directly or through other users, so only the outermost
     result is exported: the Body and not its Pad, the Cut and not its inputs.
     The walk never goes through a reference object, so a body that is only
-    referenced (by a binder in another body, or a clone) is still exported.
+    referenced (by a binder in another body, a mirror or a clone) is still exported.
     """
     by_name = {o["name"]: o for o in objs}
     hidden = {o["name"] for o in objs if not o["visible"]}

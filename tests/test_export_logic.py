@@ -4,7 +4,7 @@ import unittest
 
 import tests.mcp  # noqa: F401  (puts freecad_addon on sys.path)
 from printbench_export_logic import (
-    choose_document, document_for_file, select_export_objects)
+    choose_document, document_for_file, is_reference, select_export_objects)
 
 
 class ChooseDocumentTests(unittest.TestCase):
@@ -139,6 +139,21 @@ class SelectExportObjectsTests(unittest.TestCase):
     def test_draft_clone_of_box_exports_both(self):
         objs = [obj("Box", users=["Clone"]), obj("Clone", reference=True)]
         self.assertEqual(select_export_objects(objs), ["Box", "Clone"])
+
+    def test_mirrored_visible_original_exports_both(self):
+        objs = [obj("Box", users=["Mirror"]),
+                obj("Mirror", reference=is_reference("Part::Mirroring", None))]
+        self.assertEqual(select_export_objects(objs), ["Box", "Mirror"])
+
+    def test_is_reference_types(self):
+        for type_id, proxy in (("PartDesign::ShapeBinder", None),
+                               ("PartDesign::SubShapeBinder", None),
+                               ("Part::Mirroring", None),
+                               ("Part::FeaturePython", "Clone")):
+            self.assertTrue(is_reference(type_id, proxy), type_id)
+        for type_id, proxy in (("Part::Cut", None), ("PartDesign::Body", None),
+                               ("Part::FeaturePython", "Array")):
+            self.assertFalse(is_reference(type_id, proxy), type_id)
 
     def test_cyclic_users_do_not_loop(self):
         objs = [obj("A", users=["B"]), obj("B", users=["A"])]

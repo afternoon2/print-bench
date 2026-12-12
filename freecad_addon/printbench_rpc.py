@@ -17,7 +17,7 @@ except ImportError:
 
 from printbench_core import PythonRunner
 from printbench_export_logic import (
-    choose_document, document_for_file, select_export_objects)
+    choose_document, document_for_file, is_reference, select_export_objects)
 
 _VIEW_METHODS = {
     "iso": "viewIsometric", "front": "viewFront", "rear": "viewRear",
@@ -49,10 +49,6 @@ class _MainThreadInvoker(QtCore.QObject):
         return value
 
 
-# Objects that only reference another shape; using them does not consume it.
-_REFERENCE_TYPES = ("PartDesign::ShapeBinder", "PartDesign::SubShapeBinder")
-
-
 def _describe(obj):
     """Describe a document object for select_export_objects.
 
@@ -70,9 +66,8 @@ def _describe(obj):
         "visible": bool(getattr(obj, "Visibility", False)),
         "has_solids": bool(shape is not None and shape.Solids),
         "users": [u.Name for u in obj.InList],
-        "is_reference": (
-            obj.TypeId in _REFERENCE_TYPES
-            or getattr(getattr(obj, "Proxy", None), "Type", None) == "Clone"),
+        "is_reference": is_reference(
+            obj.TypeId, getattr(getattr(obj, "Proxy", None), "Type", None)),
         "containers": containers,
     }
 
