@@ -16,7 +16,8 @@ except ImportError:
     from PySide2 import QtCore  # FreeCAD 0.x
 
 from printbench_core import PythonRunner
-from printbench_export_logic import choose_document, document_for_file
+from printbench_export_logic import (
+    choose_document, document_for_file, select_export_objects)
 
 _VIEW_METHODS = {
     "iso": "viewIsometric", "front": "viewFront", "rear": "viewRear",
@@ -46,6 +47,27 @@ class _MainThreadInvoker(QtCore.QObject):
         if status == "err":
             raise value
         return value
+
+
+def _describe(obj):
+    """Describe a document object for select_export_objects.
+
+    Needs a real FreeCAD, so unit tests do not cover it; the selection rules
+    live in printbench_export_logic.py, which they do.
+    """
+    containers = []
+    parent = obj.getParentGeoFeatureGroup()
+    while parent is not None:
+        containers.append(parent.Name)
+        parent = parent.getParentGeoFeatureGroup()
+    shape = getattr(obj, "Shape", None)
+    return {
+        "name": obj.Name,
+        "visible": bool(getattr(obj, "Visibility", False)),
+        "has_solids": bool(shape is not None and shape.Solids),
+        "ancestors": [a.Name for a in obj.InListRecursive],
+        "containers": containers,
+    }
 
 
 class _Handlers:
@@ -136,7 +158,8 @@ class _Handlers:
             docs = [(name, d.FileName or "")
                     for name, d in FreeCAD.listDocuments().items()]
             active = FreeCAD.ActiveDocument
-            name = choose_document(docs, active.Name if active else None, fcstd)
+            name = choose_document(docs, active.Name if active else None, fcstd,
+                                   target_exists=os.path.exists(fcstd))
             doc = FreeCAD.getDocument(name)
             doc.recompute()
             os.makedirs(os.path.dirname(fcstd), exist_ok=True)
@@ -144,9 +167,9 @@ class _Handlers:
                 doc.save()  # choose_document matched it to fcstd
             else:
                 doc.saveAs(fcstd)
-            objs = [o for o in doc.Objects
-                    if getattr(o, "Visibility", False) and hasattr(o, "Shape")
-                    and o.Shape.Solids]
+            by_name = {o.Name: o for o in doc.Objects}
+            chosen = select_export_objects([_describe(o) for o in doc.Objects])
+            objs = [by_name[n] for n in chosen]
             if not objs:
                 return {"ok": False,
                         "error": f"Saved {fcstd}, but there are no visible solids "

@@ -20,15 +20,19 @@ def document_for_file(docs, target):
     return None
 
 
-def choose_document(docs, active, target):
+def choose_document(docs, active, target, target_exists=False):
     """Return the name of the document to save as `target`.
 
-    The document already saved as `target` wins; otherwise the active document
-    is used if it was never saved. Anything else raises ValueError.
+    The document already saved as `target` wins. Otherwise, if `target` does
+    not exist on disk yet, the active document is used if it was never saved.
+    Anything else raises ValueError, so an existing file is never overwritten
+    by another document.
     """
     match = document_for_file(docs, target)
     if match is not None:
         return match
+    if target_exists:
+        raise ValueError(f"{target} exists but is not open. Open it in FreeCAD first.")
     files = dict(docs)
     if active is None or active not in files:
         raise ValueError(f"No open document for {target}")
@@ -37,3 +41,28 @@ def choose_document(docs, active, target):
     raise ValueError(
         f"Active document is {files[active]}, not {target}. "
         "Open or create the model's document first.")
+
+
+def select_export_objects(objs):
+    """Return the names of the objects to write to STL/3MF, in input order.
+
+    `objs` describes every object in the document as a dict:
+      "name":       the object's Name
+      "visible":    its Visibility
+      "has_solids": it has a Shape with at least one solid
+      "ancestors":  names of the objects that use it (InListRecursive)
+      "containers": names of the groups that hold it, innermost first
+                    (the getParentGeoFeatureGroup chain: Body, App::Part)
+
+    An object is a candidate if it is visible, has solids and no container is
+    hidden (a hidden Body hides its features). A candidate is dropped if another
+    candidate uses it, so only the outermost result is exported: the Body and
+    not its Pad, the Cut and not its inputs.
+    """
+    hidden = {o["name"] for o in objs if not o["visible"]}
+    candidates = [o for o in objs
+                  if o["visible"] and o["has_solids"]
+                  and not hidden.intersection(o["containers"])]
+    names = {o["name"] for o in candidates}
+    return [o["name"] for o in candidates
+            if not names.intersection(set(o["ancestors"]) - {o["name"]})]
