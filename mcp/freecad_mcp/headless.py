@@ -20,6 +20,13 @@ def find_freecadcmd():
     return None
 
 
+def _text(output):
+    """TimeoutExpired keeps the partial output as bytes, even with text=True."""
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+    return output or ""
+
+
 def run_headless(script, freecadcmd=None, timeout=60):
     binary = freecadcmd or find_freecadcmd()
     if not binary:
@@ -45,7 +52,7 @@ def run_headless(script, freecadcmd=None, timeout=60):
             return {"ok": False, "returncode": -1, "stdout": "",
                     "stderr": f"freecadcmd not found: {binary}"}
         except subprocess.TimeoutExpired as exc:
-            return {"ok": False, "returncode": -1, "stdout": exc.stdout or "",
+            return {"ok": False, "returncode": -1, "stdout": _text(exc.stdout),
                     "stderr": f"Timed out after {timeout}s"}
         return {
             "ok": proc.returncode == 0,

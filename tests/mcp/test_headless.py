@@ -1,6 +1,8 @@
 import os
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from freecad_mcp import headless
 
@@ -25,6 +27,22 @@ class RunTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["returncode"], 0)
         self.assertIn("from-script", result["stdout"])
+
+    def test_timeout_output_is_text(self):
+        # TimeoutExpired carries bytes even when run() was called with text=True.
+        exc = subprocess.TimeoutExpired(["freecadcmd"], 5, output=b"partial \xc3\xa9 \xff",
+                                        stderr=b"err")
+        with mock.patch.object(headless.subprocess, "run", side_effect=exc):
+            result = headless.run_headless("x", freecadcmd=sys.executable, timeout=5)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["stdout"], "partial \u00e9 \ufffd")
+        self.assertEqual(result["stderr"], "Timed out after 5s")
+
+    def test_timeout_without_output(self):
+        exc = subprocess.TimeoutExpired(["freecadcmd"], 5)
+        with mock.patch.object(headless.subprocess, "run", side_effect=exc):
+            result = headless.run_headless("x", freecadcmd=sys.executable, timeout=5)
+        self.assertEqual(result["stdout"], "")
 
 
 if __name__ == "__main__":
