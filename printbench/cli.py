@@ -3,6 +3,7 @@ import json
 import sys
 
 from printbench import __version__
+from printbench.catalog import CATALOG, lookup
 from printbench.config import FILAMENTS, Printer, load_config, save_config
 from pathlib import Path
 
@@ -18,10 +19,21 @@ def _printer_add(args) -> int:
     cfg = load_config()
     if any(p.name == args.name for p in cfg.printers):
         raise PrintbenchError(f"Printer already exists: {args.name}")
+    if args.preset and args.volume:
+        raise PrintbenchError("Give --preset or --volume, not both")
+    if args.preset:
+        volume = lookup(args.preset)
+        if volume is None:
+            raise PrintbenchError(
+                f"Unknown printer preset: {args.preset} (run: printbench printer catalog)")
+    elif args.volume:
+        volume = args.volume
+    else:
+        raise PrintbenchError("Give the build volume: --volume or --preset")
     filaments = [f.strip() for f in args.filaments.split(",") if f.strip()]
     printer = Printer(
         name=args.name,
-        build_volume_mm=list(args.volume),
+        build_volume_mm=list(volume),
         nozzle_mm=args.nozzle,
         clearance_mm=args.clearance,
         multi_material=args.multi_material,
@@ -50,6 +62,12 @@ def _printer_list(args) -> int:
     return 0
 
 
+def _printer_catalog(args) -> int:
+    for brand, models in CATALOG.items():
+        print(f"{brand}: {', '.join(models)}")
+    return 0
+
+
 def _printer_remove(args) -> int:
     cfg = load_config()
     cfg.printer(args.name)  # raises if unknown
@@ -67,7 +85,9 @@ def add_printer_commands(subparsers) -> None:
 
     add = sub.add_parser("add", help="add a printer profile")
     add.add_argument("name")
-    add.add_argument("--volume", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"))
+    add.add_argument("--volume", nargs=3, type=float, metavar=("X", "Y", "Z"))
+    add.add_argument("--preset", metavar="BRAND_MODEL",
+                     help="take the build volume from 'printbench printer catalog'")
     add.add_argument("--nozzle", type=float, default=0.4)
     add.add_argument("--clearance", type=float, default=0.2)
     add.add_argument("--filaments", default="PLA",
@@ -78,6 +98,9 @@ def add_printer_commands(subparsers) -> None:
 
     ls = sub.add_parser("list", help="list printer profiles")
     ls.set_defaults(func=_printer_list)
+
+    cat = sub.add_parser("catalog", help="list known printers (brand: models)")
+    cat.set_defaults(func=_printer_catalog)
 
     rm = sub.add_parser("remove", help="remove a printer profile")
     rm.add_argument("name")
