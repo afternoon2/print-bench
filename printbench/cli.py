@@ -13,6 +13,7 @@ from printbench.picker import PickerCancelled, PickerUnavailable, pick_folder
 from printbench.install import setup, sync
 from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project, find_project
+from printbench.terminal import TerminalUnavailable, manual_line, open_session, resolve
 from printbench.versions import Version
 from printbench.work import commit_turn, discard, restore, save_version, status
 
@@ -290,7 +291,7 @@ def _plugin_root() -> Path:
 
 
 def _setup(args) -> int:
-    for line in setup(_plugin_root(), args.projects_dir, args.freecad_app):
+    for line in setup(_plugin_root(), args.projects_dir, args.freecad_app, args.agent_command):
         print(line)
     return 0
 
@@ -317,6 +318,19 @@ def _pick_folder(args) -> int:
     return 0
 
 
+def _open_session(args) -> int:
+    """Exit 0 when a terminal opened; 2 when none can, after printing the line to run by hand."""
+    folder, agent = resolve(args.folder, args.agent)
+    try:
+        open_session(folder, agent)
+    except TerminalUnavailable as e:
+        print(f"error: {e}", file=sys.stderr)
+        print(manual_line(folder, agent))
+        return 2
+    print(f"Opened a terminal in {folder} running {agent}")
+    return 0
+
+
 def _sync(args) -> int:
     for line in sync(_plugin_root()):
         print(line)
@@ -340,6 +354,7 @@ def add_install_commands(subparsers) -> None:
     st = subparsers.add_parser("setup", help="install the FreeCAD bridge and the printbench command")
     st.add_argument("--projects-dir")
     st.add_argument("--freecad-app")
+    st.add_argument("--agent-command", help="the coding agent printbench open-session starts, e.g. claude; an empty value clears it")
     st.set_defaults(func=_setup)
 
     ff = subparsers.add_parser("find-freecad", help="look for FreeCAD in the usual places")
@@ -348,6 +363,12 @@ def add_install_commands(subparsers) -> None:
     pf = subparsers.add_parser("pick-folder", help="choose a folder in the system dialog")
     pf.add_argument("--prompt", default="Choose the folder for your print-bench projects")
     pf.set_defaults(func=_pick_folder)
+
+    os_ = subparsers.add_parser("open-session",
+                                help="open a terminal in a project folder running your coding agent")
+    os_.add_argument("folder")
+    os_.add_argument("--agent", help="the command to run (default: the agent set in setup)")
+    os_.set_defaults(func=_open_session)
 
     sy = subparsers.add_parser("sync", help="refresh the installed bridge and command")
     sy.set_defaults(func=_sync)

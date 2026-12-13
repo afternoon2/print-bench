@@ -105,6 +105,15 @@ class PluginFileTests(unittest.TestCase):
         self.assertIn("timeout", text)  # the folder dialog waits for the user
         self.assertIn("AskUserQuestion", _frontmatter(REPO / "commands" / "setup.md")["allowed-tools"])
 
+    def test_new_command_opens_session(self):
+        text = (REPO / "commands" / "new.md").read_text(encoding="utf-8").split("---", 2)[2]
+        self.assertLess(text.find("printbench new"), text.find("start_session"))
+        self.assertIn("use_worktree", text)  # history does not run in a worktree
+        self.assertLess(text.find("start_session"), text.find("printbench open-session"))
+        self.assertIn("&& claude", text)  # last resort: the line to run by hand
+        self.assertIn("mcp__ccd_session__start_session",
+                      _frontmatter(REPO / "commands" / "new.md")["allowed-tools"])
+
     def test_skill_frontmatter(self):
         fm = _frontmatter(REPO / "skills" / "print-design" / "SKILL.md")
         self.assertEqual(fm["name"], "print-design")
