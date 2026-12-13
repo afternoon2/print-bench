@@ -8,6 +8,7 @@ from printbench.config import FILAMENTS, Printer, load_config, save_config
 from pathlib import Path
 
 from printbench.errors import PrintbenchError
+from printbench.freecad_find import find_freecad
 from printbench.install import setup, sync
 from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project, find_project
@@ -293,6 +294,15 @@ def _setup(args) -> int:
     return 0
 
 
+def _find_freecad(args) -> int:
+    found = find_freecad()
+    if found is None:
+        print("FreeCAD not found, please install it")
+        return 1
+    print(f"FreeCAD found in {found}")
+    return 0
+
+
 def _sync(args) -> int:
     for line in sync(_plugin_root()):
         print(line)
@@ -317,6 +327,9 @@ def add_install_commands(subparsers) -> None:
     st.add_argument("--projects-dir")
     st.add_argument("--freecad-app")
     st.set_defaults(func=_setup)
+
+    ff = subparsers.add_parser("find-freecad", help="look for FreeCAD in the usual places")
+    ff.set_defaults(func=_find_freecad)
 
     sy = subparsers.add_parser("sync", help="refresh the installed bridge and command")
     sy.set_defaults(func=_sync)
