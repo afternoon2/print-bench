@@ -15,7 +15,7 @@ try:
 except ImportError:
     from PySide2 import QtCore  # FreeCAD 0.x
 
-from printbench_core import PythonRunner
+from printbench_core import PythonRunner, capture, result_timeout, wait_for
 from printbench_export_logic import (
     choose_document, document_for_file, is_reference, select_export_objects)
 
@@ -27,26 +27,21 @@ _VIEW_METHODS = {
 
 
 class _MainThreadInvoker(QtCore.QObject):
-    """Runs callables on the Qt main thread and blocks for the result."""
+    """Runs callables on the Qt main thread and waits (bounded) for the result."""
 
     def __init__(self):
         super().__init__()
         self.moveToThread(QtCore.QCoreApplication.instance().thread())
+        self._timeout = result_timeout()
 
     def invoke(self, func):
         result_box = queue.Queue(maxsize=1)
 
         def wrapper():
-            try:
-                result_box.put(("ok", func()))
-            except Exception as exc:  # pragma: no cover - GUI-only
-                result_box.put(("err", exc))
+            capture(func, result_box)
 
         QtCore.QTimer.singleShot(0, self, wrapper)
-        status, value = result_box.get()
-        if status == "err":
-            raise value
-        return value
+        return wait_for(result_box, self._timeout)
 
 
 def _describe(obj):
@@ -107,7 +102,11 @@ class _Handlers:
                     (result.get("traceback") + "\n" + note) if result.get("traceback") else note
                 )
             return result
-        return self._invoker.invoke(_do)
+        try:
+            return self._invoker.invoke(_do)
+        except Exception as exc:  # e.g. the GUI thread did not answer in time
+            return {"ok": False, "stdout": "", "result_repr": "",
+                    "error": f"{type(exc).__name__}: {exc}", "traceback": None}
 
     def get_screenshot(self, view, width, height):
         def _do():
