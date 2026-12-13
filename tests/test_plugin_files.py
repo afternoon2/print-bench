@@ -43,7 +43,6 @@ class PluginFileTests(unittest.TestCase):
     def test_json_files_parse_and_names_agree(self):
         plugin = _load(".claude-plugin/plugin.json")
         market = _load(".claude-plugin/marketplace.json")
-        _load(".mcp.json")
         _load("hooks/hooks.json")
         self.assertEqual(plugin["name"], "print-bench")
         self.assertEqual(market["plugins"][0]["name"], "print-bench")
@@ -70,8 +69,16 @@ class PluginFileTests(unittest.TestCase):
                 for h in group["hooks"]:
                     self.assertEqual(h["args"], args, event)
 
+    def test_mcp_server_is_declared_in_the_manifest(self):
+        # A repo-root .mcp.json would also load as a project MCP config when this
+        # repo itself is opened in Claude Code, where ${CLAUDE_PLUGIN_ROOT} is empty.
+        self.assertFalse((REPO / ".mcp.json").exists())
+        servers = _load(".claude-plugin/plugin.json")["mcpServers"]
+        self.assertEqual(servers, {"printbench-freecad": {
+            "command": "${CLAUDE_PLUGIN_ROOT}/mcp/run", "args": []}})
+
     def test_mcp_command_exists(self):
-        servers = _load(".mcp.json")["mcpServers"]
+        servers = _load(".claude-plugin/plugin.json")["mcpServers"]
         for s in servers.values():
             p = _resolve(s["command"])
             self.assertIsNotNone(p)

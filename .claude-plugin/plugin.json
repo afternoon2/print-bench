@@ -2,5 +2,11 @@
   "name": "print-bench",
   "version": "0.1.0",
   "description": "Agent-driven 3D print design in FreeCAD with automatic git history and versions.",
-  "author": {"name": "afternoon2"}
+  "author": {"name": "afternoon2"},
+  "mcpServers": {
+    "printbench-freecad": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/mcp/run",
+      "args": []
+    }
+  }
 }
