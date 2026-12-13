@@ -50,6 +50,12 @@ class FindFreecadTests(unittest.TestCase):
         app = self._app()
         self.assertEqual(find_freecad(standard=[self.env.root / "nope.app", app]), app)
 
+    def test_renamed_app(self):
+        self._app("FreeCAD 1.0.app")
+        newest = self._app("FreeCAD 1.1.app")
+        pattern = str(self.env.root / "FreeCAD*.app")
+        self.assertEqual(find_freecad(standard=[pattern]), newest)
+
     def test_on_path(self):
         exe = self.empty_path / "freecadcmd"
         exe.write_text("#!/bin/sh\n")

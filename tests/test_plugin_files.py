@@ -99,6 +99,10 @@ class PluginFileTests(unittest.TestCase):
         positions = [text.find(s) for s in steps]
         self.assertNotIn(-1, positions, dict(zip(steps, positions)))
         self.assertEqual(positions, sorted(positions))
+        # Re-running setup keeps what exists: printers are listed before any are added.
+        self.assertLess(text.find("printbench printer list"), text.find("printbench printer catalog"))
+        self.assertGreater(text.find("printbench printer list"), -1)
+        self.assertIn("timeout", text)  # the folder dialog waits for the user
         self.assertIn("AskUserQuestion", _frontmatter(REPO / "commands" / "setup.md")["allowed-tools"])
 
     def test_skill_frontmatter(self):
