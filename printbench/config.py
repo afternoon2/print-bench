@@ -66,6 +66,7 @@ class Config:
     freecad_app: str = DEFAULT_FREECAD_APP
     default_printer: "str | None" = None
     printers: list = field(default_factory=list)
+    agent_command: "str | None" = None
 
     def printer(self, name: "str | None" = None) -> Printer:
         if name is None:
@@ -99,6 +100,7 @@ def load_config() -> Config:
         projects_dir=data.get("projects_dir", DEFAULT_PROJECTS_DIR),
         freecad_app=data.get("freecad_app", DEFAULT_FREECAD_APP),
         default_printer=data.get("default_printer"),
+        agent_command=data.get("agent_command"),
         printers=[Printer.from_dict(p) for p in data.get("printers", [])],
     )
 
@@ -110,6 +112,7 @@ def save_config(cfg: Config) -> None:
         "projects_dir": cfg.projects_dir,
         "freecad_app": cfg.freecad_app,
         "default_printer": cfg.default_printer,
+        "agent_command": cfg.agent_command,
         "printers": [p.to_dict() for p in cfg.printers],
     }
     # Keep non-ASCII paths literal: lib/find-python.sh reads freecad_app with sed.
