@@ -98,7 +98,11 @@ class HookTest(unittest.TestCase):
 
     def test_python_failure_logged(self):
         p = self.project()
-        r = run_hook("stop", p.root, PRINTBENCH_PYTHON="/nonexistent")
+        # Passes the launcher's version probe (-c), then fails like a broken install.
+        broken = self.env.root / "broken-python"
+        broken.write_text('#!/bin/sh\n[ "$1" = -c ] && exit 0\necho "broken python" >&2\nexit 1\n')
+        broken.chmod(0o755)
+        r = run_hook("stop", p.root, PRINTBENCH_PYTHON=str(broken))
         self.assertEqual((r.returncode, r.stdout), (0, ""))
         log = p.root / ".git" / "printbench-hook.log"
         self.assertTrue(log.exists() and log.read_text().strip())
