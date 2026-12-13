@@ -3,10 +3,13 @@ import json
 import sys
 
 from printbench import __version__
+from printbench.catalog import CATALOG, lookup
 from printbench.config import FILAMENTS, Printer, load_config, save_config
 from pathlib import Path
 
 from printbench.errors import PrintbenchError
+from printbench.freecad_find import find_freecad
+from printbench.picker import PickerCancelled, PickerUnavailable, pick_folder
 from printbench.install import setup, sync
 from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project, find_project
@@ -18,10 +21,21 @@ def _printer_add(args) -> int:
     cfg = load_config()
     if any(p.name == args.name for p in cfg.printers):
         raise PrintbenchError(f"Printer already exists: {args.name}")
+    if args.preset and args.volume:
+        raise PrintbenchError("Give --preset or --volume, not both")
+    if args.preset:
+        volume = lookup(args.preset)
+        if volume is None:
+            raise PrintbenchError(
+                f"Unknown printer preset: {args.preset} (run: printbench printer catalog)")
+    elif args.volume:
+        volume = args.volume
+    else:
+        raise PrintbenchError("Give the build volume: --volume or --preset")
     filaments = [f.strip() for f in args.filaments.split(",") if f.strip()]
     printer = Printer(
         name=args.name,
-        build_volume_mm=list(args.volume),
+        build_volume_mm=list(volume),
         nozzle_mm=args.nozzle,
         clearance_mm=args.clearance,
         multi_material=args.multi_material,
@@ -50,6 +64,12 @@ def _printer_list(args) -> int:
     return 0
 
 
+def _printer_catalog(args) -> int:
+    for brand, models in CATALOG.items():
+        print(f"{brand}: {', '.join(models)}")
+    return 0
+
+
 def _printer_remove(args) -> int:
     cfg = load_config()
     cfg.printer(args.name)  # raises if unknown
@@ -67,7 +87,9 @@ def add_printer_commands(subparsers) -> None:
 
     add = sub.add_parser("add", help="add a printer profile")
     add.add_argument("name")
-    add.add_argument("--volume", nargs=3, type=float, required=True, metavar=("X", "Y", "Z"))
+    add.add_argument("--volume", nargs=3, type=float, metavar=("X", "Y", "Z"))
+    add.add_argument("--preset", metavar="BRAND_MODEL",
+                     help="take the build volume from 'printbench printer catalog'")
     add.add_argument("--nozzle", type=float, default=0.4)
     add.add_argument("--clearance", type=float, default=0.2)
     add.add_argument("--filaments", default="PLA",
@@ -78,6 +100,9 @@ def add_printer_commands(subparsers) -> None:
 
     ls = sub.add_parser("list", help="list printer profiles")
     ls.set_defaults(func=_printer_list)
+
+    cat = sub.add_parser("catalog", help="list known printers (brand: models)")
+    cat.set_defaults(func=_printer_catalog)
 
     rm = sub.add_parser("remove", help="remove a printer profile")
     rm.add_argument("name")
@@ -270,6 +295,28 @@ def _setup(args) -> int:
     return 0
 
 
+def _find_freecad(args) -> int:
+    found = find_freecad()
+    if found is None:
+        print("FreeCAD not found, please install it")
+        return 1
+    print(f"FreeCAD found in {found}")
+    return 0
+
+
+def _pick_folder(args) -> int:
+    """Exit 0 with the path, 2 when no dialog can be shown, 3 when the user cancels."""
+    try:
+        print(pick_folder(args.prompt))
+    except PickerUnavailable as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except PickerCancelled as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def _sync(args) -> int:
     for line in sync(_plugin_root()):
         print(line)
@@ -294,6 +341,13 @@ def add_install_commands(subparsers) -> None:
     st.add_argument("--projects-dir")
     st.add_argument("--freecad-app")
     st.set_defaults(func=_setup)
+
+    ff = subparsers.add_parser("find-freecad", help="look for FreeCAD in the usual places")
+    ff.set_defaults(func=_find_freecad)
+
+    pf = subparsers.add_parser("pick-folder", help="choose a folder in the system dialog")
+    pf.add_argument("--prompt", default="Choose the folder for your print-bench projects")
+    pf.set_defaults(func=_pick_folder)
 
     sy = subparsers.add_parser("sync", help="refresh the installed bridge and command")
     sy.set_defaults(func=_sync)
