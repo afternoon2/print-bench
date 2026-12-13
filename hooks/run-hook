@@ -1,0 +1,45 @@
+#!/bin/sh
+# Single entry point for the Claude Code hooks. Usage: run-hook prompt|stop|session-start
+# Always exits 0 and never writes to stderr, so a failure never blocks the session.
+exec 2>/dev/null
+event="${1:-}"
+
+src="$0"
+while [ -h "$src" ]; do
+    d=$(cd "$(dirname "$src")" && pwd)
+    t=$(readlink "$src")
+    case "$t" in
+        /*) src="$t" ;;
+        *) src="$d/$t" ;;
+    esac
+done
+ROOT=$(dirname "$(cd "$(dirname "$src")" && pwd)")
+PB="$ROOT/bin/printbench"
+
+case "$event" in
+    prompt|stop)
+        dir="${CLAUDE_PROJECT_DIR:-$PWD}"
+        [ -f "$dir/.printbench/project.json" ] || exit 0
+        cd "$dir" || exit 0
+        # Ask git for paths in the git dir: in a linked worktree .git is a file.
+        log=/dev/null
+        prompt_file=""
+        if [ -e .git ]; then
+            log=$(git rev-parse --git-path printbench-hook.log) || log=/dev/null
+            prompt_file=$(git rev-parse --git-path printbench-prompt) || prompt_file=""
+        fi
+        # "command" keeps a failed redirection from exiting the shell (dash exits 2 otherwise).
+        command : >>"$log" 2>/dev/null || log=/dev/null
+        if [ "$event" = prompt ]; then
+            "$PB" hook-prompt >>"$log" 2>&1
+        elif [ -n "$prompt_file" ]; then
+            "$PB" commit-turn --prompt-file "$prompt_file" </dev/null >>"$log" 2>&1
+        else
+            "$PB" commit-turn </dev/null >>"$log" 2>&1
+        fi
+        ;;
+    session-start)
+        "$PB" sync </dev/null
+        ;;
+esac
+exit 0

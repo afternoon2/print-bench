@@ -1,0 +1,110 @@
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+from tests.helpers import REPO
+
+ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}"
+
+
+def _load(rel):
+    return json.loads((REPO / rel).read_text(encoding="utf-8"))
+
+
+def _frontmatter(path):
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("---\n"), f"{path} has no frontmatter"
+    head = text.split("\n---\n", 1)[0][4:]
+    out = {}
+    for line in head.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _subcommands():
+    env = dict(os.environ, PRINTBENCH_PYTHON=sys.executable)
+    out = subprocess.run([str(REPO / "bin" / "printbench"), "--help"],
+                         capture_output=True, text=True, env=env, check=True).stdout
+    m = re.search(r"\{([a-z-]+(?:,[a-z-]+)+)\}", out)
+    return set(m.group(1).split(","))
+
+
+def _resolve(cmd):
+    p = REPO / cmd.replace(ROOT_VAR, "")[1:] if cmd.startswith(ROOT_VAR) else None
+    return p
+
+
+class PluginFileTests(unittest.TestCase):
+    def test_json_files_parse_and_names_agree(self):
+        plugin = _load(".claude-plugin/plugin.json")
+        market = _load(".claude-plugin/marketplace.json")
+        _load("hooks/hooks.json")
+        self.assertEqual(plugin["name"], "print-bench")
+        self.assertEqual(market["plugins"][0]["name"], "print-bench")
+
+    def test_hook_events_and_paths(self):
+        hooks = _load("hooks/hooks.json")["hooks"]
+        self.assertEqual(set(hooks), {"UserPromptSubmit", "Stop", "SessionStart"})
+        for groups in hooks.values():
+            for group in groups:
+                for h in group["hooks"]:
+                    p = _resolve(h["command"])
+                    self.assertIsNotNone(p, h["command"])
+                    self.assertTrue(p.exists(), p)
+                    self.assertTrue(os.access(p, os.X_OK), p)
+
+    def test_hook_args_name_the_event(self):
+        # Exec form: Claude Code passes `args` to the command and substitutes
+        # ${CLAUDE_PLUGIN_ROOT} in each element.
+        hooks = _load("hooks/hooks.json")["hooks"]
+        expected = {"UserPromptSubmit": ["prompt"], "Stop": ["stop"],
+                    "SessionStart": ["session-start"]}
+        for event, args in expected.items():
+            for group in hooks[event]:
+                for h in group["hooks"]:
+                    self.assertEqual(h["args"], args, event)
+
+    def test_mcp_server_is_declared_in_the_manifest(self):
+        # A repo-root .mcp.json would also load as a project MCP config when this
+        # repo itself is opened in Claude Code, where ${CLAUDE_PLUGIN_ROOT} is empty.
+        self.assertFalse((REPO / ".mcp.json").exists())
+        servers = _load(".claude-plugin/plugin.json")["mcpServers"]
+        self.assertEqual(servers, {"printbench-freecad": {
+            "command": "${CLAUDE_PLUGIN_ROOT}/mcp/run", "args": []}})
+
+    def test_mcp_command_exists(self):
+        servers = _load(".claude-plugin/plugin.json")["mcpServers"]
+        for s in servers.values():
+            p = _resolve(s["command"])
+            self.assertIsNotNone(p)
+            self.assertTrue(p.exists() and os.access(p, os.X_OK), p)
+
+    def test_commands_have_frontmatter(self):
+        files = sorted((REPO / "commands").glob("*.md"))
+        self.assertEqual({f.stem for f in files},
+                         {"setup", "new", "list", "status", "save-version",
+                          "discard", "restore", "versions", "slicer"})
+        for f in files:
+            self.assertTrue(_frontmatter(f).get("description"), f)
+
+    def test_skill_frontmatter(self):
+        fm = _frontmatter(REPO / "skills" / "print-design" / "SKILL.md")
+        self.assertEqual(fm["name"], "print-design")
+        self.assertTrue(fm.get("description"))
+
+    def test_mentioned_subcommands_are_real(self):
+        real = _subcommands()
+        files = list((REPO / "commands").glob("*.md")) + [
+            REPO / "skills" / "print-design" / "SKILL.md"]
+        for f in files:
+            for sub in re.findall(r"printbench ([a-z-]+)", f.read_text(encoding="utf-8")):
+                self.assertIn(sub, real, f"{f.name}: printbench {sub}")
+
+
+if __name__ == "__main__":
+    unittest.main()
