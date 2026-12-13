@@ -59,6 +59,17 @@ class PluginFileTests(unittest.TestCase):
                     self.assertTrue(p.exists(), p)
                     self.assertTrue(os.access(p, os.X_OK), p)
 
+    def test_hook_args_name_the_event(self):
+        # Exec form: Claude Code passes `args` to the command and substitutes
+        # ${CLAUDE_PLUGIN_ROOT} in each element.
+        hooks = _load("hooks/hooks.json")["hooks"]
+        expected = {"UserPromptSubmit": ["prompt"], "Stop": ["stop"],
+                    "SessionStart": ["session-start"]}
+        for event, args in expected.items():
+            for group in hooks[event]:
+                for h in group["hooks"]:
+                    self.assertEqual(h["args"], args, event)
+
     def test_mcp_command_exists(self):
         servers = _load(".mcp.json")["mcpServers"]
         for s in servers.values():
