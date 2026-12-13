@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass, field
 
 from printbench.errors import PrintbenchError
-from printbench.project import open_project
+from printbench.project import ModelMeta, open_project
 from printbench.versions import Version, latest_version, suggest
 
 _MAX_MESSAGE = 72
@@ -218,6 +218,12 @@ def restore(project, model: str, version: Version) -> None:
     git.run(lit, "rm", "-r", "-q", "--ignore-unmatch", "--", folder)
     if git.run(lit, "ls-tree", "-d", "--name-only", f"refs/tags/{tag}", "--", folder):
         git.run(lit, "checkout", f"refs/tags/{tag}", "--", folder)
+    _reload_meta(project)
+    if not any(m.folder == folder for m in project.meta.models):
+        # The model was removed since that version: bring back its metadata too.
+        project.meta.models.append(ModelMeta(name=found.get("name") or folder, folder=folder,
+                                             filament=found.get("filament") or "PLA"))
+        project.save_meta()
     restored = git.commit_all(f"Restore {found.get('name', folder)} from {version}")
     if not (had_wip or before_committed or restored):
         # Identical content: drop the empty work-in-progress branch this call created.

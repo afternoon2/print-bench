@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import unittest
 from unittest import mock
@@ -8,7 +9,7 @@ from pathlib import Path
 
 from printbench.config import load_config
 from printbench.errors import PrintbenchError
-from printbench.project import add_model, create_project
+from printbench.project import add_model, create_project, open_project
 from printbench.versions import Version
 from printbench.work import commit_turn, discard, restore, save_version, status, turn_message
 from tests.helpers import TempEnv, make_printer, run_cli, write_config
@@ -357,6 +358,27 @@ class SaveDiscardRestoreTest(ProjectTestCase):
         self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
         self.assertEqual(status(self.p).suggested, Version(2, 1, 0))
         self.assertIsNotNone(self.p.model("horizontal"))
+
+    def test_restore_brings_back_a_removed_models_metadata(self):
+        self.save_v1()
+        meta_path = self.p.root / ".printbench/project.json"
+        meta = json.loads(meta_path.read_text())
+        meta["models"] = []
+        meta_path.write_text(json.dumps(meta))
+        shutil.rmtree(self.p.root / "vertical")
+        self.p = open_project(self.p.root)
+        add_model(self.p, "horizontal", "TPU")
+        self.write("horizontal/horizontal.stl", b"H")
+        self.assertEqual(save_version(self.p, None, None), Version(2, 0, 0))
+        restore(self.p, "vertical", Version(1, 0, 0))
+        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"A")
+        self.assertEqual(git(self.p.root, "log", "-1", "--format=%s"), "Restore Vertical from 1.0.0")
+        self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
+        committed = json.loads(git(self.p.root, "show", "HEAD:.printbench/project.json"))
+        self.assertEqual(committed["models"], [
+            {"name": "horizontal", "folder": "horizontal", "filament": "TPU"},
+            {"name": "Vertical", "folder": "vertical", "filament": "PLA"}])
+        self.assertEqual(self.p.model("vertical").filament, "PLA")
 
     def test_restore_commits_pending_changes_first(self):
         self.save_v1()
