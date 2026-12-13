@@ -9,6 +9,7 @@ from pathlib import Path
 
 from printbench.errors import PrintbenchError
 from printbench.freecad_find import find_freecad
+from printbench.picker import PickerUnavailable, pick_folder
 from printbench.install import setup, sync
 from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project, find_project
@@ -303,6 +304,15 @@ def _find_freecad(args) -> int:
     return 0
 
 
+def _pick_folder(args) -> int:
+    try:
+        print(pick_folder(args.prompt))
+    except PickerUnavailable as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def _sync(args) -> int:
     for line in sync(_plugin_root()):
         print(line)
@@ -330,6 +340,10 @@ def add_install_commands(subparsers) -> None:
 
     ff = subparsers.add_parser("find-freecad", help="look for FreeCAD in the usual places")
     ff.set_defaults(func=_find_freecad)
+
+    pf = subparsers.add_parser("pick-folder", help="choose a folder in the system dialog")
+    pf.add_argument("--prompt", default="Choose the folder for your print-bench projects")
+    pf.set_defaults(func=_pick_folder)
 
     sy = subparsers.add_parser("sync", help="refresh the installed bridge and command")
     sy.set_defaults(func=_sync)
