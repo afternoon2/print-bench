@@ -354,7 +354,7 @@ def add_install_commands(subparsers) -> None:
     st = subparsers.add_parser("setup", help="install the FreeCAD bridge and the printbench command")
     st.add_argument("--projects-dir")
     st.add_argument("--freecad-app")
-    st.add_argument("--agent-command", help="the coding agent printbench open-session starts, e.g. claude")
+    st.add_argument("--agent-command", help="the coding agent printbench open-session starts, e.g. claude; an empty value clears it")
     st.set_defaults(func=_setup)
 
     ff = subparsers.add_parser("find-freecad", help="look for FreeCAD in the usual places")

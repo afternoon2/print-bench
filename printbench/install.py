@@ -170,8 +170,8 @@ def write_stub(plugin_root: Path) -> Path:
 def setup(plugin_root: Path, projects_dir: "str | None", freecad_app: "str | None",
           agent_command: "str | None" = None) -> list:
     cfg = load_config()
-    if agent_command and agent_command.strip():
-        cfg.agent_command = agent_command.strip()
+    if agent_command is not None:
+        cfg.agent_command = agent_command.strip() or None  # an empty value clears it
     if projects_dir:
         cfg.projects_dir = projects_dir
     if freecad_app:
