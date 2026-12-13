@@ -27,9 +27,13 @@ def read_message(reader):
         if line == "":
             continue
         try:
-            return json.loads(line)
+            msg = json.loads(line)
         except json.JSONDecodeError as exc:
             raise JSONRPCError(PARSE_ERROR, f"Parse error: {exc}") from exc
+        if msg is None:
+            # A JSON null line must not look like end of input.
+            raise JSONRPCError(INVALID_REQUEST, "Invalid Request")
+        return msg
 
 
 def write_message(writer, obj):

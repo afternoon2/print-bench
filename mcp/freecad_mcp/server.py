@@ -22,6 +22,9 @@ class MCPServer:
 
     # -- dispatch ---------------------------------------------------------
     def handle_message(self, msg):
+        if not isinstance(msg, dict):
+            # Batches (arrays) and bare values are not supported requests.
+            return protocol.make_error(None, protocol.INVALID_REQUEST, "Invalid Request")
         method = msg.get("method")
         msg_id = msg.get("id")
         is_notification = "id" not in msg

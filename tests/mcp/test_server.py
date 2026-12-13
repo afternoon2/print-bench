@@ -1,4 +1,5 @@
 import io
+import json
 import unittest
 
 from freecad_mcp.server import MCPServer, PROTOCOL_VERSION
@@ -85,7 +86,28 @@ class UnknownMethodTests(unittest.TestCase):
         self.assertEqual(resp["error"]["code"], -32601)
 
 
+class InvalidRequestTests(unittest.TestCase):
+    def test_non_object_messages_get_invalid_request(self):
+        for msg in ([{"jsonrpc": "2.0", "id": 1, "method": "ping"}], "ping", 42, None, True):
+            with self.subTest(msg=msg):
+                resp = make_server().handle_message(msg)
+                self.assertEqual(resp["error"]["code"], -32600)
+                self.assertIsNone(resp["id"])
+
+
 class RunLoopTests(unittest.TestCase):
+    def test_batch_line_does_not_stop_the_loop(self):
+        server = make_server()
+        reader = io.StringIO(
+            '[{"jsonrpc":"2.0","id":1,"method":"ping"}]\n'
+            'null\n'
+            '{"jsonrpc":"2.0","id":2,"method":"ping"}\n')
+        writer = io.StringIO()
+        server.run(reader, writer)
+        replies = [json.loads(line) for line in writer.getvalue().splitlines()]
+        self.assertEqual([r["error"]["code"] for r in replies[:2]], [-32600, -32600])
+        self.assertEqual(replies[2], {"jsonrpc": "2.0", "id": 2, "result": {}})
+
     def test_run_processes_stream_until_eof(self):
         server = make_server()
         reader = io.StringIO(
