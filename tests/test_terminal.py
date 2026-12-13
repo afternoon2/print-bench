@@ -100,14 +100,38 @@ class OpenSessionTests(unittest.TestCase):
         # One exec'd shell runs the agent, then a login shell: the script never waits in the
         # background of the terminal (it would be stopped with "suspended (tty output)").
         real = str(self.project.resolve())
-        self.assertEqual(self._run_script("zsh"),
-                         [f'{real}|-l -i -c claude --model x; exec "$SHELL" -l'])
+        self.assertEqual("\n".join(self._run_script("zsh")),
+                         f'{real}|-l -i -c claude --model x\nexec "$SHELL" -l')
 
     def test_script_csh_takes_no_login_flag_with_c(self):
         real = str(self.project.resolve())
         for name in ("csh", "tcsh"):
-            self.assertEqual(self._run_script(name),
-                             [f'{real}|-c claude --model x; exec "$SHELL" -l'])
+            self.assertEqual("\n".join(self._run_script(name)),
+                             f'{real}|-c claude --model x\nexec "$SHELL" -l')
+
+    def test_script_agent_ending_in_separator_or_comment_still_runs(self):
+        # The agent and the login shell after it are separate lines: "claude;" is not ";;"
+        # and a "# comment" does not hide the login shell.
+        log = self.env.root / "log"
+        self._fake("agent", f'echo "agent $*" >> "{log}"')
+        shell = self._fake("zsh", f'echo "shell $*" | head -1 >> "{log}"\n'
+                                  'while [ $# -gt 0 ]; do\n'
+                                  '  if [ "$1" = -c ]; then exec /bin/sh -c "$2"; fi; shift\n'
+                                  'done')
+        for agent in ("agent;", "agent x # mine", "agent y &"):
+            log.unlink(missing_ok=True)
+            script = self.env.root / "s.command"
+            script.write_text(terminal.script_text(self.project, agent), encoding="utf-8")
+            subprocess.run(["/bin/sh", str(script)], env={**os.environ, "SHELL": str(shell)},
+                           check=True, capture_output=True)
+            lines = log.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(any(line.startswith("agent") for line in lines), (agent, lines))
+            self.assertIn("shell -l", lines, agent)
+
+    def test_script_sets_shell_when_the_terminal_does_not(self):
+        with mock.patch.dict(os.environ, {"SHELL": "/bin/my shell"}):
+            text = terminal.script_text(self.project, "claude")
+        self.assertIn("""[ -n "$SHELL" ] || SHELL='/bin/my shell'; export SHELL""", text)
 
     def test_script_unreadable_folder_explains_and_opens_a_shell_at_home(self):
         # macOS privacy: a terminal without access to ~/Documents can cd but not list.
@@ -149,8 +173,9 @@ class OpenSessionTests(unittest.TestCase):
                 # First over AppleScript (no confirmation dialog), then with open.
                 self.assertEqual(len(cmds), 2)
                 self.assertEqual(cmds[0][0], osa)
-                self.assertEqual(cmds[0][-1], "exec /s.command")
-                self.assertIn("tell w to set t to (create tab with default profile)", cmds[0])
+                self.assertEqual(cmds[0][-1], "/bin/sh /s.command")
+                self.assertIn("tell w to create tab with default profile command c", cmds[0])
+                self.assertFalse(any("write text" in a for a in cmds[0]))
             else:
                 self.assertEqual(len(cmds), 1, env)
 
@@ -158,12 +183,12 @@ class OpenSessionTests(unittest.TestCase):
         self._platform("darwin")
         os.environ["TERM_PROGRAM"] = "iTerm.app"
         log, copy = self.env.root / "log", self.env.root / "copy"
-        # Like iTerm: type the line into a new window's shell, which runs the script.
+        # Like iTerm: run the command of the new tab, which runs the script.
         self._fake("osascript", f'for a; do :; done; echo "$a" > "{log}"; '
-                                f'eval "set -- ${{a#exec }}"; cp "$1" "{copy}"; rm -f "$1"')
+                                f'eval "set -- $a"; cp "$2" "{copy}"; rm -f "$2"')
         self._fake("open", 'echo "open must not run" >&2; exit 1')
         self.assertEqual(open_session(self.project, "claude"), "a new iTerm tab")
-        self.assertTrue(log.read_text(encoding="utf-8").startswith("exec "))
+        self.assertTrue(log.read_text(encoding="utf-8").startswith("/bin/sh "))
         self.assertIn("claude", copy.read_text(encoding="utf-8"))
         self.assertEqual(self._sessions(), [])
 
@@ -176,6 +201,46 @@ class OpenSessionTests(unittest.TestCase):
         self._fake("open", f'echo "$*" > "{log}"; for f; do :; done; rm -f "$f"')
         self.assertIn("answer its question", open_session(self.project, "claude"))
         self.assertEqual(log.read_text(encoding="utf-8").split()[:2], ["-b", "com.googlecode.iterm2"])
+
+    def test_macos_iterm_question_gets_more_time(self):
+        # iTerm asks before it runs a script it is asked to open: wait past START_TIMEOUT.
+        self._platform("darwin")
+        self._fast_timeout()
+        os.environ["TERM_PROGRAM"] = "iTerm.app"
+        self._fake("osascript", 'echo "-1743" >&2; exit 1')
+        self._fake("open", 'for f; do :; done; (sleep 1; rm -f "$f") >/dev/null 2>&1 &')
+        self.assertIn("answer its question", open_session(self.project, "claude"))
+        self.assertEqual(self._sessions(), [])
+
+    def test_macos_iterm_question_not_answered(self):
+        self._platform("darwin")
+        os.environ["TERM_PROGRAM"] = "iTerm.app"
+        self._fake("osascript", 'echo "-1743" >&2; exit 1')
+        self._fake("open", "exit 0")
+        with mock.patch.object(terminal, "SESSION_TIMEOUT", 1.5), \
+                self.assertRaises(TerminalUnavailable) as cm:
+            open_session(self.project, "claude")
+        self.assertIn("question to run the script was not answered", str(cm.exception))
+        self.assertEqual(self._sessions(), [])
+
+    def test_whole_run_fits_the_agents_shell_timeout(self):
+        # Claude Code's Bash stops a command after 120 s: open-session must end before that,
+        # whatever each step takes.
+        self.assertLess(terminal.SESSION_TIMEOUT, 120)
+        self.assertLessEqual(terminal.OSASCRIPT_TIMEOUT + terminal.OPEN_TIMEOUT
+                             + terminal.START_TIMEOUT, terminal.SESSION_TIMEOUT)
+
+    def test_macos_launch_stops_at_the_deadline(self):
+        self._platform("darwin")
+        os.environ["TERM_PROGRAM"] = "iTerm.app"
+        self._fake("osascript", "sleep 5")
+        self._fake("open", 'echo "open must not run" >&2; exit 1')
+        with mock.patch.object(terminal, "SESSION_TIMEOUT", 1.5), \
+                self.assertRaises(TerminalUnavailable) as cm:
+            open_session(self.project, "claude")
+        self.assertIn("osascript timed out", str(cm.exception))
+        self.assertIn("no time left for open", str(cm.exception))
+        self.assertEqual(self._sessions(), [])
 
     def test_macos_all_launchers_fail(self):
         self._platform("darwin")

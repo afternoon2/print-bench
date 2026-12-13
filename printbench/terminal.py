@@ -28,8 +28,14 @@ class TerminalUnavailable(PrintbenchError):
 LINUX_TERMINALS = (("x-terminal-emulator", "-e"), ("gnome-terminal", "--"),
                    ("konsole", "-e"), ("xterm", "-e"))
 
+# Seconds open-session may take in all. The agent's shell tool (Claude Code's Bash) stops a
+# command after 120 s by default, and the line to run by hand must be printed before that.
+SESSION_TIMEOUT = 100.0
 # Seconds to wait for the terminal to run the script (a cold start of Terminal can take a few).
 START_TIMEOUT = 20.0
+# Seconds for osascript, which waits while macOS asks for Automation access, and for open.
+OSASCRIPT_TIMEOUT = 45.0
+OPEN_TIMEOUT = 15.0
 
 
 def resolve(folder: str, agent: "str | None") -> "tuple[Path, str]":
@@ -55,10 +61,15 @@ def script_text(folder: Path, agent: str) -> str:
     # is stopped ("suspended (tty output)"). The agent runs in the user's interactive login
     # shell, so their PATH from ~/.zshrc and the like applies. csh and tcsh take -l only as
     # their sole flag, so they run the agent without it (-c still reads ~/.cshrc).
+    # The agent and the login shell are on separate lines, so an agent command that ends in
+    # ";", "&" or a "# comment" still runs and still leaves the shell open.
+    # A terminal that starts the script as a command (iTerm) may not set SHELL: then the
+    # shell printbench runs in, else the user's login shell.
     # A terminal without macOS privacy access to the folder (for example Terminal and
     # ~/Documents) can cd into it but not read it: then say so and open a shell at home.
     q = shlex.quote(str(folder))
-    run = shlex.quote(f'{agent}; exec "$SHELL" -l')
+    run = shlex.quote(f'{agent}\nexec "$SHELL" -l')
+    shell = shlex.quote(os.environ.get("SHELL") or _login_shell())
     explain = "".join(f"echo {shlex.quote(line)}\n" for line in (
         f"print-bench: this terminal cannot read {folder}",
         "On macOS, allow it in System Settings > Privacy & Security > Files and Folders"
@@ -66,7 +77,7 @@ def script_text(folder: Path, agent: str) -> str:
         f"  {manual_line(folder, agent)}"))
     return ("#!/bin/sh\n"
             'rm -f "$0"\n'
-            'SHELL="${SHELL:-/bin/sh}"; export SHELL\n'
+            f'[ -n "$SHELL" ] || SHELL={shell}; export SHELL\n'
             f"if ! cd {q} 2>/dev/null || ! ls . >/dev/null 2>&1; then\n"
             f"{explain}"
             '  cd "$HOME"; exec "$SHELL" -l\n'
@@ -81,27 +92,33 @@ def script_text(folder: Path, agent: str) -> str:
 ITERM = "com.googlecode.iterm2"
 MAC_TERMINALS = {"iTerm.app": ITERM, "Apple_Terminal": "com.apple.Terminal"}
 
-# iTerm asks before it runs a script it is asked to open; asked over AppleScript to type the
-# line into a new tab, it does not. From iTerm itself that needs no permission (an app may
-# script itself); from another app macOS asks once for Automation access to iTerm.
+# iTerm asks before it runs a script it is asked to open; asked over AppleScript to open a
+# new tab with the script as its command, it does not. From iTerm itself that needs no
+# permission (an app may script itself); from another app macOS asks once for Automation
+# access to iTerm. The script is the tab's command, in place of the profile's shell or
+# command, so a profile that starts tmux or ssh, or a shell startup that reads input, cannot
+# swallow it, and nothing goes into the shell's history.
 # It opens a tab in the current window, or a window when iTerm has none.
 ITERM_SCRIPT = ("on run argv",
                 f'tell application id "{ITERM}"',
                 "activate",
+                "set c to item 1 of argv",
                 "set w to current window",
                 "if w is missing value then",
-                "set w to (create window with default profile)",
-                "set s to current session of w",
+                "create window with default profile command c",
                 "else",
-                "tell w to set t to (create tab with default profile)",
-                "set s to current session of t",
+                "tell w to create tab with default profile command c",
                 "end if",
-                "tell s to write text (item 1 of argv)",
                 "end tell",
                 "end run")
 
-# Seconds for osascript, which waits while macOS asks for Automation access.
-OSASCRIPT_TIMEOUT = 120
+
+def _login_shell() -> str:
+    try:
+        import pwd
+        return pwd.getpwuid(os.getuid()).pw_shell or "/bin/sh"
+    except (ImportError, KeyError):
+        return "/bin/sh"
 
 
 def _mac_terminal() -> "str | None":
@@ -125,7 +142,7 @@ def _commands(script: Path) -> list:
         osascript = shutil.which("osascript")
         if bundle == ITERM and osascript:
             lines = [a for line in ITERM_SCRIPT for a in ("-e", line)]
-            cmds.insert(0, [osascript, *lines, f"exec {shlex.quote(str(script))}"])
+            cmds.insert(0, [osascript, *lines, f"/bin/sh {shlex.quote(str(script))}"])
         return cmds
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         raise TerminalUnavailable("cannot open a terminal: no display "
@@ -152,13 +169,22 @@ def _label(cmd: list) -> str:
     return "the default app for .command files"
 
 
-def _launch(cmds: list) -> "tuple[subprocess.Popen | None, list]":
+def _asks(cmd: list) -> bool:
+    """Whether the terminal asks the user before it runs the script (iTerm, opened with open)."""
+    return Path(cmd[0]).name == "open" and ITERM in cmd
+
+
+def _launch(cmds: list, deadline: float) -> "tuple[subprocess.Popen | None, list]":
     """Start the first command that works; returns its process (Linux) and the command."""
     if sys.platform == "darwin":
         failures = []
         for cmd in cmds:
             name = Path(cmd[0]).name
-            timeout = OSASCRIPT_TIMEOUT if name == "osascript" else 30
+            left = deadline - time.monotonic()
+            if left < 1:
+                failures.append(f"no time left for {name}")
+                break
+            timeout = min(OSASCRIPT_TIMEOUT if name == "osascript" else OPEN_TIMEOUT, left)
             try:
                 r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
                                    timeout=timeout)
@@ -176,17 +202,22 @@ def _launch(cmds: list) -> "tuple[subprocess.Popen | None, list]":
     return proc, cmds[0]
 
 
-def _wait_started(script: Path, proc: "subprocess.Popen | None", name: str) -> None:
-    deadline = time.monotonic() + START_TIMEOUT
+def _wait_started(script: Path, proc: "subprocess.Popen | None", name: str,
+                  deadline: float, asks: bool = False) -> None:
+    start = time.monotonic()
     while script.exists():
         code = proc.poll() if proc is not None else None
         if code:
             raise TerminalUnavailable(f"cannot open a terminal: {name} exited with code {code}")
         if time.monotonic() >= deadline:
-            hint = ("; check the terminal for a question, or which app opens .command files"
-                    if sys.platform == "darwin" else "")
-            raise TerminalUnavailable(
-                f"no terminal ran the session within {START_TIMEOUT:g} s{hint}")
+            if asks:
+                hint = "; iTerm's question to run the script was not answered"
+            elif sys.platform == "darwin":
+                hint = "; check the terminal for a question, or which app opens .command files"
+            else:
+                hint = ""
+            raise TerminalUnavailable(f"no terminal ran the session within "
+                                      f"{max(deadline - start, 0):.0f} s{hint}")
         time.sleep(0.1)
 
 
@@ -204,8 +235,13 @@ def open_session(folder: Path, agent: str) -> str:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(script_text(folder, agent))
         script.chmod(0o700)
-        proc, cmd = _launch(_commands(script))
-        _wait_started(script, proc, Path(cmd[0]).name)
+        deadline = time.monotonic() + SESSION_TIMEOUT
+        proc, cmd = _launch(_commands(script), deadline)
+        # A user answering iTerm's question gets all the time left; otherwise START_TIMEOUT.
+        asks = _asks(cmd)
+        if not asks:
+            deadline = min(deadline, time.monotonic() + START_TIMEOUT)
+        _wait_started(script, proc, Path(cmd[0]).name, deadline, asks)
         return _label(cmd)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise TerminalUnavailable(f"cannot open a terminal: {e}") from e
