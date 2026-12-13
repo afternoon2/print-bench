@@ -68,6 +68,28 @@ class RPCClientTests(unittest.TestCase):
         self.assertIn("FreeCAD", str(ctx.exception))
         self.assertIn("run_headless", str(ctx.exception))
 
+    def test_timeout_says_freecad_is_busy(self):
+        release = threading.Event()
+
+        class Slow:
+            def run_python(self, code):
+                release.wait(10)
+                return {"ok": True}
+
+        server = SimpleXMLRPCServer(("127.0.0.1", 0), allow_none=True, logRequests=False)
+        server.register_instance(Slow())
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(release.set)
+        client = FreeCADRPCClient(port=server.server_address[1], timeout=0.2)
+        with self.assertRaises(FreeCADConnectionError) as ctx:
+            client.run_python("slow()")
+        self.assertIn("still busy", str(ctx.exception))
+        self.assertIn("may still complete", str(ctx.exception))
+        self.assertNotIn("run_headless", str(ctx.exception))
+        self.assertNotIn("not reachable", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

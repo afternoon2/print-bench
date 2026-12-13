@@ -48,7 +48,12 @@ class FreeCADRPCClient:
         try:
             proxy = self._proxy()
             return getattr(proxy, method)(*args)
-        except (ConnectionError, socket.timeout, OSError) as exc:
+        except socket.timeout as exc:  # before OSError, its base class
+            raise FreeCADConnectionError(
+                f"FreeCAD is still busy: no answer from {self.host}:{self.port} within "
+                f"{self.timeout} s. The call may still complete in FreeCAD; check the "
+                "scene before running it again.") from exc
+        except (ConnectionError, OSError) as exc:
             raise _unreachable(self.host, self.port, exc) from exc
         except xmlrpc.client.ProtocolError as exc:
             raise _unreachable(self.host, self.port, exc) from exc
