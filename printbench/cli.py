@@ -322,12 +322,12 @@ def _open_session(args) -> int:
     """Exit 0 when a terminal opened; 2 when none can, after printing the line to run by hand."""
     folder, agent = resolve(args.folder, args.agent)
     try:
-        open_session(folder, agent)
+        where = open_session(folder, agent)
     except TerminalUnavailable as e:
         print(f"error: {e}", file=sys.stderr)
         print(manual_line(folder, agent))
         return 2
-    print(f"Opened a terminal in {folder} running {agent}")
+    print(f"Opened {where} in {folder} running {agent}")
     return 0
 
 
