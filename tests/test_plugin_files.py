@@ -92,6 +92,15 @@ class PluginFileTests(unittest.TestCase):
         for f in files:
             self.assertTrue(_frontmatter(f).get("description"), f)
 
+    def test_setup_command_flow(self):
+        text = (REPO / "commands" / "setup.md").read_text(encoding="utf-8")
+        steps = ["printbench find-freecad", "printbench pick-folder", "printbench printer catalog",
+                 "printbench printer add", "printbench setup"]
+        positions = [text.find(s) for s in steps]
+        self.assertNotIn(-1, positions, dict(zip(steps, positions)))
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("AskUserQuestion", _frontmatter(REPO / "commands" / "setup.md")["allowed-tools"])
+
     def test_skill_frontmatter(self):
         fm = _frontmatter(REPO / "skills" / "print-design" / "SKILL.md")
         self.assertEqual(fm["name"], "print-design")

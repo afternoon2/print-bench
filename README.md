@@ -12,7 +12,7 @@ Agent-driven 3D print design in FreeCAD, with automatic git history and versions
 claude plugin marketplace add afternoon2/print-bench
 claude plugin install print-bench@print-bench
 ```
-Then run `/print-bench:setup` in Claude Code. **Restart FreeCAD after setup** so it loads the bridge addon.
+Then run `/print-bench:setup` in Claude Code. It checks that FreeCAD is installed, opens a folder dialog for the projects folder, and lets you pick your printer from a list (brand, then model) or type one that is not listed. **Restart FreeCAD after setup** so it loads the bridge addon.
 
 Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` folder (for FreeCAD 1.1 on macOS: `~/Library/Application Support/FreeCAD/v1-1/Mod`). Set `PRINTBENCH_FREECAD_MOD` to use another folder. After a FreeCAD upgrade, start the new FreeCAD once; the next Claude Code session installs the bridge in its folder (or run `/print-bench:setup` again).
 
@@ -26,7 +26,7 @@ Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` fold
 
 | Command | Does |
 |---|---|
-| `/print-bench:setup` | One-time setup: projects folder, FreeCAD location, printers |
+| `/print-bench:setup` | One-time setup: FreeCAD check, projects folder, printers |
 | `/print-bench:new <name>` | Create a project |
 | `/print-bench:list` | List all projects |
 | `/print-bench:status` | Latest version, work in progress, suggested next version |
