@@ -1,7 +1,20 @@
+import json
 import os
+import subprocess
+import sys
 import unittest
 
 from tests.helpers import REPO, TempEnv, run_cli
+
+_DEFAULT_APP = "/Applications/FreeCAD.app"
+_OLD_PYTHON = """#!/bin/sh
+# Stands in for Python 3.10: too old for the version probe, and has no -P.
+case "$1" in
+    -c) exit 1 ;;
+    -P) echo "Unknown option: -P" >&2; exit 2 ;;
+esac
+exit 2
+"""
 
 
 class LauncherTests(unittest.TestCase):
@@ -47,6 +60,92 @@ class LauncherTests(unittest.TestCase):
             (env.root / "argparse.py").write_text("raise SystemExit('cwd argparse.py was imported')\n")
             r = run_cli("--version", cwd=env.root)
             self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "0.1.0", ""))
+
+
+class FindPythonTests(unittest.TestCase):
+    """Every candidate must pass the Python 3.11 probe (the launchers use -P)."""
+
+    def setUp(self):
+        self.env = TempEnv().__enter__()
+        self.addCleanup(self.env.__exit__)
+        self.root = self.env.root
+        self.fakebin = self.root / "fakebin"
+        self.fakebin.mkdir(parents=True)
+
+    def fake(self, path, new):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n' if new else _OLD_PYTHON)
+        path.chmod(0o755)
+        return str(path)
+
+    def app(self, name, new):
+        app = self.root / name
+        self.fake(app / "Contents" / "Resources" / "bin" / "python", new)
+        return app
+
+    def configure(self, app):
+        cfg = self.root / "config"
+        cfg.mkdir(exist_ok=True)
+        (cfg / "config.json").write_text(json.dumps({"freecad_app": str(app)}))
+
+    def find(self, pb_python=None, default_app=None):
+        """Run find_python from a copy whose default FreeCAD path points at default_app."""
+        text = (REPO / "lib" / "find-python.sh").read_text(encoding="utf-8")
+        self.assertEqual(text.count(_DEFAULT_APP), 1)
+        script = self.root / "find-python.sh"
+        script.write_text(text.replace(_DEFAULT_APP, str(default_app or self.root / "none")))
+        env = {k: v for k, v in os.environ.items() if k != "PRINTBENCH_PYTHON"}
+        env["PATH"] = f"{self.fakebin}:/usr/bin:/bin"
+        if pb_python:
+            env["PRINTBENCH_PYTHON"] = pb_python
+        return subprocess.run(["sh", "-c", '. "$1" && find_python', "sh", str(script)],
+                              env=env, capture_output=True, text=True)
+
+    def test_good_override_wins(self):
+        good = self.fake(self.root / "good-python", True)
+        self.configure(self.app("Configured.app", True))
+        r = self.find(pb_python=good)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, good))
+
+    def test_old_override_is_skipped(self):
+        old = self.fake(self.root / "old-python", False)
+        app = self.app("Configured.app", True)
+        self.configure(app)
+        r = self.find(pb_python=old)
+        self.assertEqual((r.returncode, r.stdout.strip()),
+                         (0, str(app / "Contents" / "Resources" / "bin" / "python")))
+
+    def test_old_freecad_pythons_are_skipped(self):
+        self.configure(self.app("Configured.app", False))
+        python3 = self.fake(self.fakebin / "python3", True)
+        r = self.find(default_app=self.app("Default.app", False))
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, python3))
+
+    def test_old_configured_freecad_falls_back_to_default_app(self):
+        self.configure(self.app("Configured.app", False))
+        default = self.app("Default.app", True)
+        r = self.find(default_app=default)
+        self.assertEqual((r.returncode, r.stdout.strip()),
+                         (0, str(default / "Contents" / "Resources" / "bin" / "python")))
+
+    def test_nothing_new_enough(self):
+        self.configure(self.app("Configured.app", False))
+        self.fake(self.fakebin / "python3", False)
+        r = self.find(pb_python=self.fake(self.root / "old-python", False),
+                      default_app=self.app("Default.app", False))
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("Python 3.11", r.stderr)
+
+    def test_launchers_skip_an_old_override(self):
+        self.configure(self.app("Configured.app", True))
+        env = {**os.environ, "PRINTBENCH_PYTHON": self.fake(self.root / "old-python", False)}
+        r = subprocess.run([str(REPO / "bin" / "printbench"), "--version"],
+                           env=env, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "0.1.0", ""))
+        r = subprocess.run([str(REPO / "mcp" / "run")], env=env, capture_output=True, text=True,
+                           input='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["result"]["serverInfo"]["name"], "printbench-freecad")
 
 
 if __name__ == "__main__":
