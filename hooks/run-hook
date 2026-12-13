@@ -28,7 +28,8 @@ case "$event" in
             log=$(git rev-parse --git-path printbench-hook.log) || log=/dev/null
             prompt_file=$(git rev-parse --git-path printbench-prompt) || prompt_file=""
         fi
-        { : >>"$log"; } || log=/dev/null
+        # "command" keeps a failed redirection from exiting the shell (dash exits 2 otherwise).
+        command : >>"$log" 2>/dev/null || log=/dev/null
         if [ "$event" = prompt ]; then
             "$PB" hook-prompt >>"$log" 2>&1
         elif [ -n "$prompt_file" ]; then

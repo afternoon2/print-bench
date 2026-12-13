@@ -10,9 +10,9 @@ from tests.helpers import REPO, TempEnv, make_printer, write_config
 HOOK = str(REPO / "hooks" / "run-hook")
 
 
-def run_hook(event, cwd, stdin="", **env):
+def run_hook(event, cwd, stdin="", shell="sh", **env):
     e = {**os.environ, "PRINTBENCH_PYTHON": sys.executable, "CLAUDE_PROJECT_DIR": str(cwd), **env}
-    return subprocess.run(["sh", HOOK, event], cwd=cwd, env=e, input=stdin,
+    return subprocess.run([shell, HOOK, event], cwd=cwd, env=e, input=stdin,
                           capture_output=True, text=True)
 
 
@@ -75,6 +75,17 @@ class HookTest(unittest.TestCase):
         (p.root / ".git" / "printbench-hook.log").mkdir()
         run_hook("prompt", p.root, '{"prompt":"add a lip"}')
         r = run_hook("stop", p.root)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(git(p.root, "log", "-1", "--format=%s"), "add a lip")
+
+    @unittest.skipUnless(os.path.exists("/bin/dash"), "needs /bin/dash")
+    def test_unwritable_log_under_dash(self):
+        # dash exits 2 when a redirection on a special builtin like ':' fails.
+        p = self.project()
+        (p.root / ".git" / "printbench-hook.log").mkdir()
+        r = run_hook("prompt", p.root, '{"prompt":"add a lip"}', shell="/bin/dash")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        r = run_hook("stop", p.root, shell="/bin/dash")
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertEqual(git(p.root, "log", "-1", "--format=%s"), "add a lip")
 
