@@ -41,6 +41,32 @@ class WorkTest(ProjectTestCase):
         self.assertEqual(git(self.p.root, "log", "-1", "--format=%s"), "make the base 5 mm wider")
         self.assertEqual(git(self.p.root, "rev-parse", "main"), main_before)
 
+    def failing_global_post_checkout_hook(self):
+        hooks = self.env.root / "global-hooks"
+        hooks.mkdir()
+        hook = hooks / "post-checkout"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        gitconfig = self.env.root / "gitconfig"
+        gitconfig.write_text(f"[core]\n\thooksPath = {hooks}\n")
+        saved = os.environ.get("GIT_CONFIG_GLOBAL")
+        os.environ["GIT_CONFIG_GLOBAL"] = str(gitconfig)
+        self.addCleanup(lambda: os.environ.pop("GIT_CONFIG_GLOBAL", None) if saved is None
+                        else os.environ.__setitem__("GIT_CONFIG_GLOBAL", saved))
+
+    def test_failing_post_checkout_hook_does_not_break_turns_or_restore(self):
+        self.change(b"A")
+        commit_turn(self.p, "one")
+        save_version(self.p, None, None)
+        self.failing_global_post_checkout_hook()
+        self.change(b"B")
+        self.assertTrue(commit_turn(self.p, "two"))
+        self.assertRegex(git(self.p.root, "rev-parse", "--abbrev-ref", "HEAD"), r"^wip/")
+        restore(self.p, "vertical", Version(1, 0, 0))
+        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"A")
+        discard(self.p)
+        self.assertEqual(git(self.p.root, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+
     def test_no_change_no_commit_no_branch(self):
         self.assertFalse(commit_turn(self.p, "x"))
         self.assertEqual(git(self.p.root, "rev-parse", "--abbrev-ref", "HEAD"), "main")
