@@ -56,6 +56,23 @@ class FindFreecadTests(unittest.TestCase):
         pattern = str(self.env.root / "FreeCAD*.app")
         self.assertEqual(find_freecad(standard=[pattern]), newest)
 
+    def test_newest_version_by_number(self):
+        self._app("FreeCAD 1.9.app")
+        self._app("FreeCAD_1.0.app")
+        newest = self._app("FreeCAD 1.10.app")
+        pattern = str(self.env.root / "FreeCAD*.app")
+        self.assertEqual(find_freecad(standard=[pattern]), newest)
+
+    def test_home_with_glob_characters(self):
+        home = self.env.root / "a[1]"
+        home.mkdir()
+        apps = home / "Applications"
+        apps.mkdir()
+        app = self._app("FreeCAD.app", apps)
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            self.assertEqual(find_freecad(standard=["~/Applications/FreeCAD.app"]), app)
+            self.assertEqual(find_freecad(standard=["~/Applications/FreeCAD*.app"]), app)
+
     def test_on_path(self):
         exe = self.empty_path / "freecadcmd"
         exe.write_text("#!/bin/sh\n")

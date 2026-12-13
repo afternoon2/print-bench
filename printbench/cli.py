@@ -9,7 +9,7 @@ from pathlib import Path
 
 from printbench.errors import PrintbenchError
 from printbench.freecad_find import find_freecad
-from printbench.picker import PickerUnavailable, pick_folder
+from printbench.picker import PickerCancelled, PickerUnavailable, pick_folder
 from printbench.install import setup, sync
 from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project, find_project
@@ -305,11 +305,15 @@ def _find_freecad(args) -> int:
 
 
 def _pick_folder(args) -> int:
+    """Exit 0 with the path, 2 when no dialog can be shown, 3 when the user cancels."""
     try:
         print(pick_folder(args.prompt))
     except PickerUnavailable as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    except PickerCancelled as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3
     return 0
 
 

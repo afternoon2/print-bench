@@ -1,5 +1,6 @@
 import glob
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -10,10 +11,28 @@ from printbench.errors import PrintbenchError
 STANDARD_APPS = ["/Applications/FreeCAD.app", "~/Applications/FreeCAD.app",
                  "/Applications/FreeCAD*.app", "~/Applications/FreeCAD*.app"]
 _COMMANDS = ("freecad", "FreeCAD", "freecadcmd", "FreeCADCmd")
+_VERSION = re.compile(r"\d+(?:\.\d+)*")
 
 
 def _expand(p) -> Path:
     return Path(os.path.expanduser(str(p)))
+
+
+def _glob_pattern(pattern) -> str:
+    """The pattern with a leading ~ expanded; the home folder's own [, *, ? match literally."""
+    text = str(pattern)
+    if not text.startswith("~"):
+        return text
+    head, sep, tail = text.partition("/")
+    return glob.escape(os.path.expanduser(head)) + sep + tail
+
+
+def _version_key(path: str) -> tuple:
+    """Sort key: the first version number in the app's name, compared as numbers, then the name."""
+    name = os.path.basename(path)
+    m = _VERSION.search(name)
+    version = tuple(int(n) for n in m.group().split(".")) if m else ()
+    return version, name
 
 
 def find_freecad(standard: "list | None" = None) -> "Path | None":
@@ -27,10 +46,10 @@ def find_freecad(standard: "list | None" = None) -> "Path | None":
         if path.is_dir():
             return path
     for pattern in STANDARD_APPS if standard is None else standard:
-        # The last match in sorted order is the newest: "FreeCAD 1.1.app" after "FreeCAD 1.0.app".
-        matches = [p for p in sorted(glob.glob(str(_expand(pattern)))) if os.path.isdir(p)]
+        # The newest version wins: "FreeCAD 1.10.app" over "FreeCAD 1.9.app".
+        matches = [p for p in glob.glob(_glob_pattern(pattern)) if os.path.isdir(p)]
         if matches:
-            return Path(matches[-1])
+            return Path(max(matches, key=_version_key))
     for name in _COMMANDS:
         found = shutil.which(name)
         if found:

@@ -55,6 +55,19 @@ class PickFolderTests(unittest.TestCase):
         with self.assertRaises(PickerUnavailable):
             pick_folder("x")
 
+    def test_timeout_closes_the_dialog(self):
+        self._platform("darwin")
+        self._fake("osascript", "exec /bin/sleep 30")
+        with self.assertRaises(PickerUnavailable) as cm:
+            pick_folder("x", timeout=0.5)
+        self.assertIn("timed out", str(cm.exception))
+
+    def test_non_utf8_name(self):
+        self._platform("darwin")
+        self._fake("osascript", "printf '/tmp/caf\\351\\n'")
+        with self.assertRaises(PickerUnavailable):
+            pick_folder("x")
+
     def test_osascript_missing(self):
         self._platform("darwin")
         with self.assertRaises(PickerUnavailable):
@@ -87,7 +100,7 @@ class PickFolderTests(unittest.TestCase):
 
     def test_cli_exit_codes(self):
         rc, err = self._cli(PickerCancelled("cancelled"))
-        self.assertEqual((rc, err), (1, "error: cancelled\n"))
+        self.assertEqual((rc, err), (3, "error: cancelled\n"))
         rc, err = self._cli(PickerUnavailable("no folder picker available"))
         self.assertEqual((rc, err), (2, "error: no folder picker available\n"))
 
