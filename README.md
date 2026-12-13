@@ -47,6 +47,8 @@ The same actions exist as `printbench` subcommands; run `printbench --help`.
 ## Coexisting with standalone freecad-mcp
 print-bench ships its own server (`printbench-freecad`) and bridge addon (`Mod/printbench_bridge`, port 9876, override with `PRINTBENCH_PORT`). It never touches an existing `Mod/freecad_mcp` or a `freecad` MCP server you have configured. The standalone freecad-mcp bridge uses port 9875 by default and print-bench's bridge uses 9876, so both can run side by side. If you change either port, keep them different (`PRINTBENCH_PORT` for print-bench).
 
+The bridge only answers requests that carry the token in `~/.config/printbench/bridge-token` (created on first use, readable only by you); print-bench's MCP server sends it, so other programs and web pages cannot run code in FreeCAD.
+
 ## Tests
 ```
 python3 -m unittest discover -s tests -t . -v

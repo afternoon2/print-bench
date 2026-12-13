@@ -4,7 +4,11 @@ import importlib
 import sys
 import types
 import unittest
+import xmlrpc.client
 from unittest import mock
+
+from freecad_mcp.rpc_client import FreeCADConnectionError, FreeCADRPCClient
+from tests.helpers import TempEnv
 
 
 class _FakeQObject:
@@ -79,6 +83,19 @@ class AddonRPCTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as cm:
             self.invoker.invoke(interrupted)
         self.assertIn("KeyboardInterrupt", str(cm.exception))
+
+    def test_start_server_requires_the_token_file(self):
+        with TempEnv():
+            server = self.rpc.start_server(port=0)
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            port = server.server_address[1]
+            self.assertEqual(FreeCADRPCClient(port=port, timeout=5).ping()["version"], "1.0.2")
+            with self.assertRaises(FreeCADConnectionError):
+                FreeCADRPCClient(port=port, timeout=5, token="00" * 32).ping()
+            with xmlrpc.client.ServerProxy(f"http://127.0.0.1:{port}/") as plain:
+                with self.assertRaises(xmlrpc.client.ProtocolError):
+                    plain.ping()
 
 
 if __name__ == "__main__":

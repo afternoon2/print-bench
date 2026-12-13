@@ -6,7 +6,6 @@ import queue
 import tempfile
 import threading
 import traceback
-from xmlrpc.server import SimpleXMLRPCServer
 
 import FreeCAD
 import FreeCADGui
@@ -15,6 +14,7 @@ try:
 except ImportError:
     from PySide2 import QtCore  # FreeCAD 0.x
 
+from printbench_auth import load_or_create_token, make_server
 from printbench_core import PythonRunner, capture, result_timeout, wait_for
 from printbench_export_logic import (
     choose_document, document_for_file, is_reference, select_export_objects)
@@ -199,9 +199,10 @@ class _Handlers:
 
 
 def start_server(host="127.0.0.1", port=9876):
+    # Every request must carry the shared token (see printbench_auth.py).
+    token = load_or_create_token()
     invoker = _MainThreadInvoker()
-    server = SimpleXMLRPCServer((host, int(port)), allow_none=True, logRequests=False)
-    server.register_instance(_Handlers(invoker))
+    server = make_server(host, port, token, _Handlers(invoker))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     FreeCAD.Console.PrintMessage(

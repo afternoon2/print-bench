@@ -3,6 +3,8 @@
 import socket
 import xmlrpc.client
 
+from .bridge_token import TOKEN_HEADER, load_or_create_token, token_path
+
 
 class FreeCADConnectionError(Exception):
     pass
@@ -17,11 +19,11 @@ def _unreachable(host, port, cause):
 
 
 class _TimeoutTransport(xmlrpc.client.Transport):
-    """Transport that applies a per-connection timeout instead of relying
-    on the process-global socket default timeout."""
+    """Transport that sends the bridge token and applies a per-connection timeout
+    instead of relying on the process-global socket default timeout."""
 
-    def __init__(self, timeout):
-        super().__init__()
+    def __init__(self, timeout, token):
+        super().__init__(headers=[(TOKEN_HEADER, token)])
         self._timeout = timeout
 
     def make_connection(self, host):
@@ -31,22 +33,32 @@ class _TimeoutTransport(xmlrpc.client.Transport):
 
 
 class FreeCADRPCClient:
-    def __init__(self, host="127.0.0.1", port=9876, timeout=60):
+    def __init__(self, host="127.0.0.1", port=9876, timeout=60, token=None):
         self.host = host
         self.port = int(port)
         self.timeout = timeout
+        self._token = token  # None: read (or create) the token file on each call
         self._uri = f"http://{host}:{self.port}/"
+
+    def _load_token(self):
+        if self._token is not None:
+            return self._token
+        try:
+            return load_or_create_token()
+        except (OSError, ValueError) as exc:
+            raise FreeCADConnectionError(
+                f"Cannot read the print-bench bridge token {token_path()}: {exc}") from exc
 
     def _proxy(self):
         # A fresh proxy per call keeps timeouts simple and avoids stale sockets.
-        transport = _TimeoutTransport(self.timeout)
+        transport = _TimeoutTransport(self.timeout, self._load_token())
         proxy = xmlrpc.client.ServerProxy(
             self._uri, allow_none=True, transport=transport)
         return proxy
 
     def _call(self, method, *args):
+        proxy = self._proxy()
         try:
-            proxy = self._proxy()
             return getattr(proxy, method)(*args)
         except socket.timeout as exc:  # before OSError, its base class
             raise FreeCADConnectionError(
@@ -56,6 +68,11 @@ class FreeCADRPCClient:
         except (ConnectionError, OSError) as exc:
             raise _unreachable(self.host, self.port, exc) from exc
         except xmlrpc.client.ProtocolError as exc:
+            if exc.errcode == 403:
+                raise FreeCADConnectionError(
+                    f"The print-bench bridge on {self.host}:{self.port} refused the request "
+                    f"(403 Forbidden): its token does not match {token_path()}. "
+                    "Restart FreeCAD so the bridge reads the token again.") from exc
             raise _unreachable(self.host, self.port, exc) from exc
 
     def ping(self):
