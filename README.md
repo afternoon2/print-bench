@@ -18,7 +18,7 @@ Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` fold
 
 ## Daily flow
 1. `/print-bench:new My project` creates the project folder and git repo.
-2. `/print-bench:new` then opens a design session in that folder: in the Claude desktop app a new session, elsewhere a new terminal window running `claude`. If it cannot, start a Claude Code session in that folder yourself (the project folder itself, without worktree isolation: automatic history does not run in a linked git worktree or on another branch, and `printbench status` warns about it) and ask for a design. The agent exports `.FCStd`, `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.
+2. `/print-bench:new` then opens a design session in that folder: in the Claude desktop app a new session, elsewhere a new terminal tab or window running `claude`. If it cannot, start a Claude Code session in that folder yourself (the project folder itself, without worktree isolation: automatic history does not run in a linked git worktree or on another branch, and `printbench status` warns about it) and ask for a design. The agent exports `.FCStd`, `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.
 3. `/print-bench:save-version` saves the work as a version (it suggests the number and asks for a note).
 4. `/print-bench:discard` throws the work in progress away; `/print-bench:restore <model> <X.Y.Z>` brings a model back from a version; `/print-bench:slicer <model>` opens its `.3mf` in your slicer.
 
@@ -43,7 +43,7 @@ The same actions exist as `printbench` subcommands; run `printbench --help`.
 2. Register `mcp/run` as an MCP server (it speaks MCP over stdio).
 3. Load `skills/print-design/SKILL.md`, or rely on the `AGENTS.md` generated in each project.
 4. Without Claude Code hooks, the agent runs `printbench commit-turn` at the end of each turn.
-5. After `printbench new "<name>"`, `printbench open-session '<folder>'` opens a new terminal window in the project running your agent (`--agent` overrides the one set in setup). It exits 2 and prints the line to run by hand when no terminal can be opened or none runs the session within 20 s (macOS: Terminal or your default for `.command` files; Linux: `x-terminal-emulator`, `gnome-terminal`, `konsole` or `xterm`).
+5. After `printbench new "<name>"`, `printbench open-session '<folder>'` opens a new terminal tab or window in the project running your agent (`--agent` overrides the one set in setup). It exits 2 and prints the line to run by hand when no terminal can be opened or none runs the session within 20 s (macOS: a new tab in the iTerm you run it from, a new window in Terminal, else your default for `.command` files; Linux: `x-terminal-emulator`, `gnome-terminal`, `konsole` or `xterm`).
 
 ## Coexisting with standalone freecad-mcp
 print-bench ships its own server (`printbench-freecad`) and bridge addon (`Mod/printbench_bridge`, port 9876, override with `PRINTBENCH_PORT`). It never touches an existing `Mod/freecad_mcp` or a `freecad` MCP server you have configured. The standalone freecad-mcp bridge uses port 9875 by default and print-bench's bridge uses 9876, so both can run side by side. If you change either port, keep them different (`PRINTBENCH_PORT` for print-bench).

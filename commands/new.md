@@ -14,7 +14,7 @@ Then open a design session in that folder. In the shell lines of the terminal fa
   - `background`: `The user just created this project with /print-bench:new in another session. Design with the print-design skill and the printbench-freecad MCP tools.`
 
   Then tell the user in one line: the project folder, and a link to the new session (`[Design: <project name>](#local_…)`, with the `local_…` id the tool returned).
-- **Otherwise**, or if that call is refused or fails: run `printbench open-session '<folder>' --agent claude`. It opens a new terminal window in the folder that runs Claude Code.
-  - Exit 0: tell the user in one line the project folder, and that a new terminal window runs Claude Code there.
+- **Otherwise**, or if that call is refused or fails: run `printbench open-session '<folder>' --agent claude`. It opens a new terminal tab or window in the folder that runs Claude Code.
+  - Exit 0: tell the user in one line the project folder, and where Claude Code now runs (the `Opened …` line names it).
   - Exit 2 (no terminal can be opened, or none ran the session): tell the user the project folder, and that they design in a new Claude Code session there. Show the line it printed in a `bash` block.
   - Exit 1: show the error, and show `cd '<folder>' && claude` in a `bash` block.

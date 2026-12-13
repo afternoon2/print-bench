@@ -28,8 +28,10 @@ class OpenSessionTests(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:/usr/bin:/bin"})
         env.start()
         self.addCleanup(env.stop)
-        for k in ("DISPLAY", "WAYLAND_DISPLAY"):
+        for k in ("DISPLAY", "WAYLAND_DISPLAY", "TERM_PROGRAM", "__CFBundleIdentifier"):
             os.environ.pop(k, None)
+        # Never drive the real iTerm from a test.
+        self._fake("osascript", 'echo "not in tests" >&2; exit 1')
 
     def _fake(self, name, body):
         f = self.bin / name
@@ -81,26 +83,110 @@ class OpenSessionTests(unittest.TestCase):
     def test_manual_line_quotes_the_folder(self):
         self.assertEqual(manual_line(Path("/a/it's"), "claude"), "cd '/a/it'\"'\"'s' && claude")
 
-    def _run_script(self, shell_name, agent="claude --model x"):
+    def _run_script(self, shell_name, agent="claude --model x", capture=None):
         log = self.env.root / "log"
         log.unlink(missing_ok=True)
         shell = self._fake(shell_name, f'echo "$(pwd -P)|$*" >> "{log}"')
         script = self.env.root / "s.command"
         script.write_text(terminal.script_text(self.project, agent), encoding="utf-8")
-        subprocess.run(["/bin/sh", str(script)], env={**os.environ, "SHELL": str(shell)}, check=True)
+        r = subprocess.run(["/bin/sh", str(script)], env={**os.environ, "SHELL": str(shell)},
+                           check=True, capture_output=True, text=True)
+        if capture is not None:
+            capture.write(r.stdout)
         self.assertFalse(script.exists())
         return log.read_text(encoding="utf-8").splitlines()
 
     def test_script_runs_agent_in_folder_and_deletes_itself(self):
+        # One exec'd shell runs the agent, then a login shell: the script never waits in the
+        # background of the terminal (it would be stopped with "suspended (tty output)").
         real = str(self.project.resolve())
         self.assertEqual(self._run_script("zsh"),
-                         [f"{real}|-l -i -c claude --model x", f"{real}|-l"])
+                         [f'{real}|-l -i -c claude --model x; exec "$SHELL" -l'])
 
     def test_script_csh_takes_no_login_flag_with_c(self):
         real = str(self.project.resolve())
         for name in ("csh", "tcsh"):
             self.assertEqual(self._run_script(name),
-                             [f"{real}|-c claude --model x", f"{real}|-l"])
+                             [f'{real}|-c claude --model x; exec "$SHELL" -l'])
+
+    def test_script_unreadable_folder_explains_and_opens_a_shell_at_home(self):
+        # macOS privacy: a terminal without access to ~/Documents can cd but not list.
+        self.project.chmod(0o300)
+        self.addCleanup(self.project.chmod, 0o755)
+        if os.access(self.project, os.R_OK):
+            self.skipTest("running as root")
+        home = self.env.root / "home"
+        home.mkdir()
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                lines = self._run_script("zsh", capture=out)
+        self.assertEqual(lines, [f"{home.resolve()}|-l"])
+        text = out.getvalue()
+        self.assertIn("cannot read", text)
+        self.assertIn("Privacy & Security", text)
+        self.assertIn(manual_line(self.project, "claude --model x"), text)
+
+    def test_macos_uses_the_terminal_the_user_is_in(self):
+        self._platform("darwin")
+        self._fake("open", "")
+        script = Path("/s.command")
+        open_ = str(self.bin / "open")
+        osa = str(self.bin / "osascript")
+        for env, want in (({"TERM_PROGRAM": "iTerm.app"}, [open_, "-b", "com.googlecode.iterm2"]),
+                          ({"TERM_PROGRAM": "Apple_Terminal"}, [open_, "-b", "com.apple.Terminal"]),
+                          ({"__CFBundleIdentifier": "com.googlecode.iterm2"},
+                           [open_, "-b", "com.googlecode.iterm2"]),
+                          # Not a terminal that runs .command files: the system default.
+                          ({"TERM_PROGRAM": "vscode", "__CFBundleIdentifier": "com.microsoft.VSCode"},
+                           [open_]),
+                          ({"__CFBundleIdentifier": "com.anthropic.claudefordesktop"}, [open_]),
+                          ({}, [open_])):
+            with mock.patch.dict(os.environ, env):
+                cmds = terminal._commands(script)
+            self.assertEqual(cmds[-1], [*want, str(script)], env)
+            if "com.googlecode.iterm2" in want:
+                # First over AppleScript (no confirmation dialog), then with open.
+                self.assertEqual(len(cmds), 2)
+                self.assertEqual(cmds[0][0], osa)
+                self.assertEqual(cmds[0][-1], "exec /s.command")
+                self.assertIn("tell w to set t to (create tab with default profile)", cmds[0])
+            else:
+                self.assertEqual(len(cmds), 1, env)
+
+    def test_macos_iterm_over_applescript(self):
+        self._platform("darwin")
+        os.environ["TERM_PROGRAM"] = "iTerm.app"
+        log, copy = self.env.root / "log", self.env.root / "copy"
+        # Like iTerm: type the line into a new window's shell, which runs the script.
+        self._fake("osascript", f'for a; do :; done; echo "$a" > "{log}"; '
+                                f'eval "set -- ${{a#exec }}"; cp "$1" "{copy}"; rm -f "$1"')
+        self._fake("open", 'echo "open must not run" >&2; exit 1')
+        self.assertEqual(open_session(self.project, "claude"), "a new iTerm tab")
+        self.assertTrue(log.read_text(encoding="utf-8").startswith("exec "))
+        self.assertIn("claude", copy.read_text(encoding="utf-8"))
+        self.assertEqual(self._sessions(), [])
+
+    def test_macos_iterm_falls_back_to_open(self):
+        # Automation access denied: open the script, and iTerm asks before running it.
+        self._platform("darwin")
+        os.environ["TERM_PROGRAM"] = "iTerm.app"
+        log = self.env.root / "log"
+        self._fake("osascript", 'echo "Not authorized to send Apple events (-1743)" >&2; exit 1')
+        self._fake("open", f'echo "$*" > "{log}"; for f; do :; done; rm -f "$f"')
+        self.assertIn("answer its question", open_session(self.project, "claude"))
+        self.assertEqual(log.read_text(encoding="utf-8").split()[:2], ["-b", "com.googlecode.iterm2"])
+
+    def test_macos_all_launchers_fail(self):
+        self._platform("darwin")
+        os.environ["TERM_PROGRAM"] = "iTerm.app"
+        self._fake("osascript", 'echo "-1743" >&2; exit 1')
+        self._fake("open", 'echo "LSOpen failed" >&2; exit 1')
+        with self.assertRaises(TerminalUnavailable) as cm:
+            open_session(self.project, "claude")
+        self.assertIn("osascript failed: -1743", str(cm.exception))
+        self.assertIn("open failed: LSOpen failed", str(cm.exception))
+        self.assertEqual(self._sessions(), [])
 
     def _fast_timeout(self):
         p = mock.patch.object(terminal, "START_TIMEOUT", 0.3)
@@ -111,10 +197,12 @@ class OpenSessionTests(unittest.TestCase):
         self._platform("darwin")
         log, copy = self.env.root / "log", self.env.root / "copy"
         # Like Terminal: run the script, which deletes itself first.
-        self._fake("open", f'echo "$1" > "{log}"; cp "$1" "{copy}"; rm -f "$1"')
-        open_session(self.project, "claude")
-        opened = Path(log.read_text(encoding="utf-8").strip())
-        self.assertEqual(opened.suffix, ".command")
+        os.environ["TERM_PROGRAM"] = "Apple_Terminal"
+        self._fake("open", f'echo "$*" > "{log}"; for f; do :; done; cp "$f" "{copy}"; rm -f "$f"')
+        self.assertEqual(open_session(self.project, "claude"), "a new Terminal window")
+        args = log.read_text(encoding="utf-8").split()
+        self.assertEqual(args[:2], ["-b", "com.apple.Terminal"])
+        self.assertEqual(Path(args[2]).suffix, ".command")
         self.assertIn("claude", copy.read_text(encoding="utf-8"))
         self.assertEqual(self._sessions(), [])
 
@@ -150,7 +238,7 @@ class OpenSessionTests(unittest.TestCase):
             return mock.Mock(poll=mock.Mock(return_value=None))
 
         with mock.patch.object(terminal.subprocess, "Popen", side_effect=runs) as popen:
-            open_session(self.project, "claude")
+            self.assertEqual(open_session(self.project, "claude"), "a new xterm window")
         cmd = popen.call_args.args[0]
         self.assertEqual(cmd[:2], [str(self.bin / "xterm"), "-e"])
         self.assertTrue(cmd[2].endswith(".command"))
@@ -187,9 +275,11 @@ class OpenSessionTests(unittest.TestCase):
 
     def test_cli_opens(self):
         out = io.StringIO()
-        with mock.patch.object(cli, "open_session") as m, contextlib.redirect_stdout(out):
+        with mock.patch.object(cli, "open_session", return_value="a new iTerm window") as m, \
+                contextlib.redirect_stdout(out):
             rc = cli.main(["open-session", str(self.project), "--agent", "claude"])
         self.assertEqual(rc, 0)
+        self.assertTrue(out.getvalue().startswith("Opened a new iTerm window in "))
         m.assert_called_once_with(self.project.resolve(), "claude")
 
     def test_setup_stores_the_agent(self):
