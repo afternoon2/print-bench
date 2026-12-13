@@ -102,7 +102,7 @@ def open_project(path: Path) -> Project:
     meta_file = path / META_PATH
     try:
         meta = ProjectMeta.from_dict(json.loads(meta_file.read_text(encoding="utf-8")))
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise PrintbenchError(f"Cannot read project {meta_file}: {e}")
     return Project(path, meta)
 

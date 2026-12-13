@@ -31,6 +31,7 @@ class ProjectSummary:
     latest: "Version | None"
     models: list
     wip: bool
+    error: "str | None" = None  # why the project could not be read
 
 
 def _tag_meta(git, tag: str) -> dict:
@@ -79,11 +80,16 @@ def list_projects(cfg) -> list:
     for d in root.iterdir():
         if not (d / META_PATH).is_file():
             continue
-        project = open_project(d)
-        found.append(ProjectSummary(
-            name=project.meta.name, path=d, latest=latest_version(project),
-            models=[m.folder for m in project.meta.models],
-            wip=project.git.wip_branch() is not None))
+        try:
+            project = open_project(d)
+            found.append(ProjectSummary(
+                name=project.meta.name, path=d, latest=latest_version(project),
+                models=[m.folder for m in project.meta.models],
+                wip=project.git.wip_branch() is not None))
+        except (PrintbenchError, OSError, ValueError) as e:
+            # One broken project must not hide the others.
+            found.append(ProjectSummary(name=d.name, path=d, latest=None, models=[],
+                                        wip=False, error=str(e)))
     return sorted(found, key=lambda s: s.name)
 
 

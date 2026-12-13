@@ -231,6 +231,9 @@ def _list(args) -> int:
         return 0
     width = max(len(s.name) for s in summaries)
     for s in summaries:
+        if s.error:
+            print(f"{s.name}  (unreadable: {s.error})")
+            continue
         flag = "  \u25cf work in progress" if s.wip else ""
         latest = str(s.latest) if s.latest else "\u2014"
         print(f"{s.name.ljust(width)}  {latest:<8}  {', '.join(s.models)}{flag}".rstrip())

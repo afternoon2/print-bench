@@ -106,6 +106,36 @@ class ProjectListTest(ProjectTestCase):
         self.assertIsNone(got[1].latest)
         self.assertTrue(got[1].wip)
 
+    def broken_projects(self):
+        bad_json = self.env.projects_dir / "bad-json" / ".printbench"
+        bad_json.mkdir(parents=True)
+        (bad_json / "project.json").write_text("{not json")
+        wrong_shape = self.env.projects_dir / "wrong-shape" / ".printbench"
+        wrong_shape.mkdir(parents=True)
+        (wrong_shape / "project.json").write_text("[]")
+        no_git = create_project(load_config(), "No Git", None)
+        shutil.rmtree(no_git.root / ".git")
+
+    def test_list_projects_reports_broken_projects(self):
+        self.broken_projects()
+        got = list_projects(load_config())
+        by_name = {s.name: s for s in got}
+        self.assertEqual(set(by_name), {"Stand", "bad-json", "wrong-shape", "no-git"})
+        self.assertIsNone(by_name["Stand"].error)
+        self.assertIn("Cannot read project", by_name["bad-json"].error)
+        self.assertIn("Cannot read project", by_name["wrong-shape"].error)
+        self.assertTrue(by_name["no-git"].error.startswith("git "), by_name["no-git"].error)
+
+    def test_cli_list_shows_broken_projects(self):
+        self.broken_projects()
+        r = run_cli("list", cwd=self.env.root)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertTrue(any(line.startswith("Stand") for line in lines), r.stdout)
+        for folder in ("bad-json", "wrong-shape", "no-git"):
+            self.assertTrue(any(line.startswith(f"{folder}  (unreadable: ") for line in lines),
+                            r.stdout)
+
     def test_missing_projects_dir(self):
         cfg = load_config()
         cfg.projects_dir = str(self.env.root / "nowhere")
