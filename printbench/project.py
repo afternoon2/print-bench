@@ -76,8 +76,12 @@ def create_project(cfg: Config, name: str, printer_name) -> Project:
     if root.exists():
         raise PrintbenchError(f"Project folder already exists: {root}")
     projects_dir.mkdir(parents=True, exist_ok=True)
+    # Outside the try: a folder another process made in the meantime is not ours to remove.
     try:
         root.mkdir()
+    except FileExistsError:
+        raise PrintbenchError(f"Project folder already exists: {root}")
+    try:
         meta = ProjectMeta(format=1, name=name, slug=slug, printer=printer, models=[])
         project = Project(root, meta)
         (root / "AGENTS.md").write_text(render_agents_md(meta), encoding="utf-8")

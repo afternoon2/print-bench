@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from printbench.config import load_config
 from printbench.errors import PrintbenchError
@@ -50,6 +51,22 @@ class ProjectTest(unittest.TestCase):
             self.make()
         self.assertIn("Project folder already exists", str(cm.exception))
         self.assertEqual([c.name for c in target.iterdir()], ["keep.txt"])
+
+    def test_create_keeps_folder_made_by_a_racing_process(self):
+        target = self.env.projects_dir / "paper-towel-stand"
+        real_mkdir = Path.mkdir
+
+        def racing_mkdir(path, *args, **kwargs):
+            if path == target:  # another process wins between the check and our mkdir
+                real_mkdir(path)
+                (path / "theirs.txt").write_text("x")
+            return real_mkdir(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "mkdir", racing_mkdir):
+            with self.assertRaises(PrintbenchError) as cm:
+                self.make()
+        self.assertIn("Project folder already exists", str(cm.exception))
+        self.assertEqual([c.name for c in target.iterdir()], ["theirs.txt"])
 
     def test_create_without_git_identity(self):
         keys = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "HOME") + _ENV_CLEAR
