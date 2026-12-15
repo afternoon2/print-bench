@@ -127,6 +127,14 @@ class PluginFileTests(unittest.TestCase):
             for sub in re.findall(r"printbench ([a-z-]+)", f.read_text(encoding="utf-8")):
                 self.assertIn(sub, real, f"{f.name}: printbench {sub}")
 
+    def test_shell_commands_do_not_double_quote_user_text(self):
+        # In double quotes the shell expands $ and backticks in names and notes.
+        files = list((REPO / "commands").glob("*.md")) + [
+            REPO / "skills" / "print-design" / "SKILL.md"]
+        for f in files:
+            for cmd in re.findall(r"`(printbench [^`]*|--[^`]*)`", f.read_text(encoding="utf-8")):
+                self.assertNotIn('"', cmd, f"{f.name}: {cmd}")
+
 
 if __name__ == "__main__":
     unittest.main()

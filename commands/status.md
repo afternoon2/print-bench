@@ -6,4 +6,4 @@ Status:
 
 !`"${CLAUDE_PLUGIN_ROOT}/bin/printbench" status`
 
-Present this to the user in plain words.
+Tell the user this status in plain words.

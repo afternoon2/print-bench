@@ -6,4 +6,4 @@ Versions:
 
 !`"${CLAUDE_PLUGIN_ROOT}/bin/printbench" versions`
 
-Present this list to the user, newest first.
+Show this list to the user. Put the newest version first.
