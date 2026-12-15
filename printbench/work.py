@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -94,6 +95,15 @@ def _owner(project, path: str, folders) -> str:
     return path
 
 
+def _expand(project, path: str) -> list:
+    """The files behind a path from git status, which names only src/ or out/, and not the
+    models in it, when nothing in that folder is tracked."""
+    if project.meta.format < 2 or path not in (f"{SOURCE}/", f"{OUTPUT}/"):
+        return [path]
+    out = project.git.run("ls-files", "--others", "--exclude-standard", "-z", "--", path)
+    return [p for p in out.split("\0") if p]
+
+
 def _unsaved(project, folders) -> list:
     """Model folders, "in/" or other paths, with changes not yet committed in a turn."""
     raw = project.git._exec(["status", "--porcelain", "-z"], check=True).stdout
@@ -106,9 +116,10 @@ def _unsaved(project, folders) -> list:
             continue
         if entry[0] in "RC":
             i += 1  # the next entry is the rename's or copy's original path
-        item = _owner(project, entry[3:], folders)
-        if item not in found:
-            found.append(item)
+        for path in _expand(project, entry[3:]):
+            item = _owner(project, path, folders)
+            if item not in found:
+                found.append(item)
     return found
 
 
@@ -144,10 +155,8 @@ def status(project) -> Status:
     model_added = any(f not in main_folders for f in wip_folders)
     for folder in wip_folders:
         dirs = model_dirs(project.meta.format, folder)
-        differs = git._exec(["diff", "--quiet", "main", st.wip, "--", *dirs],
-                            check=False).returncode != 0
         dirty = bool(git.run("status", "--porcelain", "--", *dirs))
-        if differs or dirty:
+        if dirty or _differs(git, st.wip, *dirs):
             st.changed_models.append(folder)
     st.suggested = suggest(st.latest, model_added)
     return st
@@ -190,28 +199,43 @@ def save_version(project, version, note) -> Version:
     return version
 
 
-def _snapshot_inputs(project) -> "str | None":
-    """A git tree with in/ as it is on disk now, or None when there is nothing to keep."""
+def _differs(git, wip: str, *paths) -> bool:
+    return git._exec(["diff", "--quiet", "main", wip, "--", *paths],
+                     check=False).returncode != 0
+
+
+def _return_to_main(project, outside: list) -> None:
+    """Check out main, but leave in/ alone: no step removes or writes the user's files there,
+    so they survive a step that fails. HEAD moves last, so discard can then run again."""
     git = project.git
-    if project.meta.format < 2 or not (project.root / INPUT).is_dir():
-        return None
-    git.run("add", "-A", "--", INPUT)
-    tree = git.run("write-tree")
-    return tree if git.run("ls-tree", tree, "--", INPUT) else None
+    if git.current_branch() != "main":
+        # git switch checks this, but it would also replace in/.
+        elsewhere = git.run("for-each-ref", "--format=%(worktreepath)", "refs/heads/main")
+        if elsewhere:
+            raise PrintbenchError(f"Cannot discard: main is checked out in {elsewhere}")
+    git.run("restore", "--source=main", "--staged", "--worktree", "--", *outside)
+    git.run("clean", "-fd", "--", *outside)
+    git.run("read-tree", "main")
+    git.run("symbolic-ref", "-m", "discard", "HEAD", "refs/heads/main")
+    if not os.path.lexists(project.root / INPUT) and git.run("ls-files", "--", INPUT):
+        git.run("restore", "--", INPUT)  # the folder itself is part of the layout
 
 
 def discard(project) -> None:
     """Throw away all work in progress and return to main. The user's input in in/ stays."""
     git = project.git
     wip = git.wip_branch()
-    outside = [".", f":(exclude){INPUT}"] if project.meta.format >= 2 else ["."]
-    if wip is None and not git.run("status", "--porcelain", "--", *outside):
-        raise PrintbenchError("Nothing to discard")
-    inputs = _snapshot_inputs(project)
-    git.run("switch", "-f", "main")
-    git.run("clean", "-fd")
-    if inputs is not None:
-        git.run("restore", f"--source={inputs}", "--worktree", "--", INPUT)
+    keeps_inputs = project.meta.format >= 2
+    outside = [".", f":(exclude){INPUT}"] if keeps_inputs else ["."]
+    if not git.run("status", "--porcelain", "--", *outside):
+        only_inputs = wip is not None and _differs(git, wip) and not _differs(git, wip, *outside)
+        if wip is None or only_inputs:
+            raise PrintbenchError("Nothing to discard")
+    if keeps_inputs:
+        _return_to_main(project, outside)
+    else:
+        git.run("switch", "-f", "main")
+        git.run("clean", "-fd")
     if wip is not None:
         git.run("branch", "-D", wip)
     _reload_meta(project)

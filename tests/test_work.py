@@ -540,6 +540,88 @@ class InputFolderTest(ProjectTestCase):
         discard(self.p)
         self.assertIsNone(self.p.model("vertical"))
 
+    def test_discard_keeps_inputs_when_cleaning_up_fails(self):
+        self.put("new.png")
+        locked = self.p.root / "src/locked"
+        locked.mkdir()
+        (locked / "f").write_text("x")
+        locked.chmod(0o555)
+        self.addCleanup(lambda: locked.exists() and locked.chmod(0o755))
+        with self.assertRaisesRegex(PrintbenchError, "git clean"):
+            discard(self.p)
+        self.assertEqual(set(self.inputs()), {".gitkeep", "new.png"})
+        locked.chmod(0o755)
+        discard(self.p)
+        self.assertFalse(locked.exists())
+        self.assertEqual(set(self.inputs()), {".gitkeep", "new.png"})
+
+    def test_discard_keeps_inputs_that_only_the_work_in_progress_ignores(self):
+        ignore = self.p.root / ".gitignore"
+        before = ignore.read_text()
+        ignore.write_text(before + "in/*.heic\n")
+        self.put("big.heic")
+        commit_turn(self.p, "ignore big photos")
+        discard(self.p)
+        self.assertEqual(ignore.read_text(), before)
+        self.assertEqual(set(self.inputs()), {".gitkeep", "big.heic"})
+
+    def test_discard_keeps_an_emptied_input_folder_empty(self):
+        self.put("old.png")
+        commit_turn(self.p, "one")
+        save_version(self.p, None, None)
+        for f in (self.p.root / "in").iterdir():
+            f.unlink()
+        self.change()
+        discard(self.p)
+        self.assertEqual(self.inputs(), {})
+
+    def test_discard_keeps_line_endings_of_inputs(self):
+        git(self.p.root, "config", "core.autocrlf", "input")
+        self.put("notes.txt", b"a\r\nb\r\n")
+        self.change()
+        discard(self.p)
+        self.assertEqual(self.inputs()["notes.txt"], b"a\r\nb\r\n")
+
+    def test_discard_with_only_inputs_in_a_turn_has_nothing_to_discard(self):
+        self.put("new.png")
+        commit_turn(self.p, "one")
+        wip = self.p.git.wip_branch()
+        with self.assertRaisesRegex(PrintbenchError, "^Nothing to discard$"):
+            discard(self.p)
+        self.assertEqual(self.p.git.wip_branch(), wip)
+        self.assertIn("new.png", self.inputs())
+
+    def test_discard_drops_a_work_in_progress_without_any_change(self):
+        self.change()
+        commit_turn(self.p, "one")
+        git(self.p.root, "rm", "-r", "-q", "out/vertical")
+        git(self.p.root, "checkout", "main", "--", ".printbench/project.json")
+        commit_turn(self.p, "undo")
+        discard(self.p)
+        self.assertIsNone(self.p.git.wip_branch())
+        self.assertEqual(self.p.git.current_branch(), "main")
+
+    def test_discard_refuses_when_main_is_checked_out_elsewhere(self):
+        self.change(b"A")
+        commit_turn(self.p, "one")
+        git(self.p.root, "worktree", "add", "-q", str(self.env.root / "other"), "main")
+        with self.assertRaises(PrintbenchError):
+            discard(self.p)
+        self.assertEqual((self.p.root / "out/vertical/vertical.stl").read_bytes(), b"A")
+        self.assertIsNotNone(self.p.git.wip_branch())
+
+    def test_status_names_the_model_when_src_has_no_tracked_files(self):
+        add_model(self.p, "Vertical", "PLA")
+        for name in ("src", "out"):
+            (self.p.root / name / ".gitkeep").unlink()
+        commit_turn(self.p, "one")
+        save_version(self.p, None, None)
+        (self.p.root / "src/vertical").mkdir(parents=True, exist_ok=True)
+        (self.p.root / "src/vertical/vertical.FCStd").write_bytes(b"x")
+        st = status(self.p)
+        self.assertEqual(st.unsaved, ["vertical"])
+        self.assertEqual(st.changed_models, ["vertical"])
+
 
 class LegacyLayoutTest(ProjectTestCase):
     """Projects made before format 2 keep one folder per model."""
