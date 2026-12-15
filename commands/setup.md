@@ -2,24 +2,38 @@
 description: One-time print-bench setup (projects folder, FreeCAD, printers)
 allowed-tools: Bash(printbench:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/printbench:*), AskUserQuestion
 ---
-Set up print-bench as a short guided flow. Keep your own text to a minimum: one line per step at most. Ask every question with the AskUserQuestion tool; put the default first and add ` (default)` to its label. In every command, put each folder, path and printer name in single quotes, and write a `'` inside it as `'\''`: a folder name may hold `$`, `"` or a backtick.
+Set up print-bench as a short guided flow. Obey these rules in every step:
 
-1. **FreeCAD.** Run `printbench find-freecad` and show its one line as it is. If it exits 1 (`FreeCAD not found, please install it`), stop here: do nothing else.
-2. **Projects folder.** Say "Choose the projects folder in the dialog (it may open behind this window)." and run `printbench pick-folder` with a Bash timeout of 600000 ms: the dialog waits for the user.
-   - Exit 0: the printed path is the folder.
-   - Exit 3 (cancelled): keep the current folder: leave out `--projects-dir` in step 8. Say so; on a first setup that folder is `~/Documents/3D Prints`.
-   - Exit 2 (no dialog available or the dialog timed out), exit 1 (show the error) or a Bash timeout: ask for the folder in plain text, default `~/Documents/3D Prints`.
-3. **Current printers.** Run `printbench printer list`. If it lists printers, show them and ask "Keep your printers?" with `Keep them (default)` and `Add another printer`. On Keep, go to step 8.
-4. **Printer brand.** Run `printbench printer catalog` (one line per brand: `Brand: model, model, …`). Ask "Which printer brand?" with the brands as options. "Other" is the user's free text: a full printer name.
-5. **Printer details.** Ask these in one AskUserQuestion call:
-   - "Which <brand> printer?": that brand's models. Leave this question out when the brand was free text.
-   - "Which filaments do you print?" (multiSelect): `PLA (default)`, `PETG`, `ABS + ASA`, `TPU`. Say in the question that PA and PC go in "Other". With no answer, use PLA.
+- Write as little text as possible. Write one line for each step at most.
+- Ask each question with the AskUserQuestion tool, unless the step tells you to ask in plain text. Put the default option first and add ` (default)` to its label.
+- In each command, put each folder, path and printer name in single quotes. Write each `'` in the full path or name as `'\''`. A folder name can contain `$`, `"` or a backtick.
+
+1. **FreeCAD.** Run `printbench find-freecad`. Show the one line that it prints, without changes. If it exits 1 (`FreeCAD not found, please install it`), stop here. Do not do the other steps.
+2. **Projects folder.** Say this line: "Choose the projects folder in the dialog (it may open behind this window)."
+   Then run `printbench pick-folder` with a Bash timeout of 600000 ms, because the dialog waits for the user.
+   - Exit 0: the command prints the path of the folder. Use this folder.
+   - Exit 3: the user cancelled the dialog. Keep the current folder, and omit `--projects-dir` in step 8. Tell the user that you keep the current folder. On a first setup, that folder is `~/Documents/3D Prints`.
+   - Exit 2 (no dialog is available, or the dialog timed out): ask for the folder in plain text. The default is `~/Documents/3D Prints`.
+   - Exit 1: show the error. Then ask for the folder as for exit 2.
+   - Bash timeout: ask for the folder as for exit 2.
+3. **Current printers.** Run `printbench printer list`. If it lists no printers, go to step 4. If it lists printers, show them. Ask "Keep your printers?" with the options `Keep them (default)` and `Add another printer`. If the user keeps them, go to step 8.
+4. **Printer brand.** Run `printbench printer catalog`. It prints one line for each brand: `Brand: model, model, …`. Ask "Which printer brand?" with the brands as options. If the user selects "Other", their free text is a full printer name.
+5. **Printer details.** Ask these questions in one AskUserQuestion call:
+   - "Which <brand> printer?": the options are the models of that brand. If the user gave the brand as free text, omit this question.
+   - "Which filaments do you print?" (multiSelect): `PLA (default)`, `PETG`, `ABS + ASA`, `TPU`. Say in the question that PA and PC go in "Other". If the user gives no answer, use PLA.
    - "Nozzle diameter?": `0.4 mm (default)`, `0.2 mm`, `0.6 mm`, `0.8 mm`.
    - "Does it print multi-material (AMS, MMU)?": `No (default)`, `Yes`.
-6. **Add the printer.** The name is `<Brand> <Model>`, or the free text. Map `ABS + ASA` to `ABS,ASA`.
+6. **Add the printer.** The printer name is `<Brand> <Model>`, or the free text. Write `ABS + ASA` as `ABS,ASA` in the command.
    - If the name is in the catalog (same words, any case), run `printbench printer add '<name>' --preset '<name>' --nozzle <N> --filaments <A,B>`.
-   - If not, ask in plain text for the build volume (X Y Z in mm), then run `printbench printer add '<name>' --volume X Y Z --nozzle <N> --filaments <A,B>`.
-   - Add `--multi-material` if the answer was Yes. Add `--default` only when step 3 listed no printers, and only to the first printer added.
-   - If the command fails, show the error and ask how to continue.
-7. **More printers.** Ask "Add another printer?" with `No (default)` and `Yes`. On Yes, go back to step 4.
-8. **Finish.** Run `printbench setup --projects-dir '<folder>'` (without `--projects-dir` if the dialog was cancelled). Add `--freecad-app '<path>'` when the path from step 1 ends in `.app`. Show the full output, including any line that asks the user to restart FreeCAD. End with one line: the folder, the printers, and "fit clearance 0.2 mm (change it with `printbench printer remove` and `printbench printer add --clearance`)".
+   - If the name is not in the catalog, ask in plain text for the build volume (X Y Z in mm). Then run `printbench printer add '<name>' --volume X Y Z --nozzle <N> --filaments <A,B>`.
+   - If the multi-material answer was Yes, add `--multi-material`.
+   - Add `--default` only if step 3 listed no printers, and only to the first printer that you add.
+   - If the command fails, show the error. Ask the user how to continue.
+7. **More printers.** Ask "Add another printer?" with the options `No (default)` and `Yes`. If the answer is Yes, go to step 4.
+8. **Finish.** Select the options, then run `printbench setup` one time with them:
+   - `--projects-dir '<folder>'`: omit this option if the user cancelled the dialog in step 2.
+   - `--freecad-app '<path>'`: add this option only if the path from step 1 ends in `.app`.
+
+   After the command:
+   - Show the full output. Include any line that asks the user to restart FreeCAD.
+   - End with one line that contains the folder, the printers, and this text: "fit clearance 0.2 mm (change it with `printbench printer remove` and `printbench printer add --clearance`)".

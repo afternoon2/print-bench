@@ -9,3 +9,7 @@
 ## Tests
 
 `python3 -m unittest discover -s tests -t .`
+
+## Skills and commands
+
+Write the text in `commands/` and `skills/` in Simplified Technical English. Use the `asd-ste100` skill in strict mode.

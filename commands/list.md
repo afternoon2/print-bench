@@ -6,4 +6,4 @@ Projects:
 
 !`"${CLAUDE_PLUGIN_ROOT}/bin/printbench" list`
 
-Present this list to the user.
+Show this list to the user.
