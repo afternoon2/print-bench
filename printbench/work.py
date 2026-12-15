@@ -1,9 +1,11 @@
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
 
 from printbench.errors import PrintbenchError
+from printbench.layout import INPUT, OUTPUT, SOURCE, model_dirs
 from printbench.project import ModelMeta, open_project
 from printbench.versions import Version, latest_version, suggest
 
@@ -81,8 +83,29 @@ def _folders(project, ref: str) -> list:
     return [m["folder"] for m in data.get("models", []) if "folder" in m]
 
 
+def _owner(project, path: str, folders) -> str:
+    """The model folder a changed path belongs to, "in/" for the user's input, else the path."""
+    parts = path.split("/")
+    if project.meta.format < 2:
+        return parts[0] if parts[0] in folders else path
+    if parts[0] == INPUT and len(parts) > 1:
+        return f"{INPUT}/"
+    if parts[0] in (SOURCE, OUTPUT) and len(parts) > 1 and parts[1] in folders:
+        return parts[1]
+    return path
+
+
+def _expand(project, path: str) -> list:
+    """The files behind a path from git status, which names only src/ or out/, and not the
+    models in it, when nothing in that folder is tracked."""
+    if project.meta.format < 2 or path not in (f"{SOURCE}/", f"{OUTPUT}/"):
+        return [path]
+    out = project.git.run("ls-files", "--others", "--exclude-standard", "-z", "--", path)
+    return [p for p in out.split("\0") if p]
+
+
 def _unsaved(project, folders) -> list:
-    """Model folders, or other paths, with changes not yet committed in a turn."""
+    """Model folders, "in/" or other paths, with changes not yet committed in a turn."""
     raw = project.git._exec(["status", "--porcelain", "-z"], check=True).stdout
     entries = raw.decode("utf-8", "replace").split("\0")
     found, i = [], 0
@@ -93,11 +116,10 @@ def _unsaved(project, folders) -> list:
             continue
         if entry[0] in "RC":
             i += 1  # the next entry is the rename's or copy's original path
-        path = entry[3:]
-        top = path.split("/", 1)[0]
-        item = top if top in folders else path
-        if item not in found:
-            found.append(item)
+        for path in _expand(project, entry[3:]):
+            item = _owner(project, path, folders)
+            if item not in found:
+                found.append(item)
     return found
 
 
@@ -132,10 +154,9 @@ def status(project) -> Status:
     wip_folders = _folders(project, st.wip)
     model_added = any(f not in main_folders for f in wip_folders)
     for folder in wip_folders:
-        differs = git._exec(["diff", "--quiet", "main", st.wip, "--", folder],
-                            check=False).returncode != 0
-        dirty = bool(git.run("status", "--porcelain", "--", folder))
-        if differs or dirty:
+        dirs = model_dirs(project.meta.format, folder)
+        dirty = bool(git.run("status", "--porcelain", "--", *dirs))
+        if dirty or _differs(git, st.wip, *dirs):
             st.changed_models.append(folder)
     st.suggested = suggest(st.latest, model_added)
     return st
@@ -178,14 +199,43 @@ def save_version(project, version, note) -> Version:
     return version
 
 
+def _differs(git, wip: str, *paths) -> bool:
+    return git._exec(["diff", "--quiet", "main", wip, "--", *paths],
+                     check=False).returncode != 0
+
+
+def _return_to_main(project, outside: list) -> None:
+    """Check out main, but leave in/ alone: no step removes or writes the user's files there,
+    so they survive a step that fails. HEAD moves last, so discard can then run again."""
+    git = project.git
+    if git.current_branch() != "main":
+        # git switch checks this, but it would also replace in/.
+        elsewhere = git.run("for-each-ref", "--format=%(worktreepath)", "refs/heads/main")
+        if elsewhere:
+            raise PrintbenchError(f"Cannot discard: main is checked out in {elsewhere}")
+    git.run("restore", "--source=main", "--staged", "--worktree", "--", *outside)
+    git.run("clean", "-fd", "--", *outside)
+    git.run("read-tree", "main")
+    git.run("symbolic-ref", "-m", "discard", "HEAD", "refs/heads/main")
+    if not os.path.lexists(project.root / INPUT) and git.run("ls-files", "--", INPUT):
+        git.run("restore", "--", INPUT)  # the folder itself is part of the layout
+
+
 def discard(project) -> None:
-    """Throw away all work in progress and return to main."""
+    """Throw away all work in progress and return to main. The user's input in in/ stays."""
     git = project.git
     wip = git.wip_branch()
-    if wip is None and not git.has_changes():
-        raise PrintbenchError("Nothing to discard")
-    git.run("switch", "-f", "main")
-    git.run("clean", "-fd")
+    keeps_inputs = project.meta.format >= 2
+    outside = [".", f":(exclude){INPUT}"] if keeps_inputs else ["."]
+    if not git.run("status", "--porcelain", "--", *outside):
+        only_inputs = wip is not None and _differs(git, wip) and not _differs(git, wip, *outside)
+        if wip is None or only_inputs:
+            raise PrintbenchError("Nothing to discard")
+    if keeps_inputs:
+        _return_to_main(project, outside)
+    else:
+        git.run("switch", "-f", "main")
+        git.run("clean", "-fd")
     if wip is not None:
         git.run("branch", "-D", wip)
     _reload_meta(project)
@@ -197,7 +247,7 @@ def _valid_folder(folder) -> bool:
 
 
 def restore(project, model: str, version: Version) -> None:
-    """Replace one model's folder with its content at a saved version, as work in progress."""
+    """Replace one model's files with their content at a saved version, as work in progress."""
     git = project.git
     tag = str(version)
     if git._exec(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"], check=False).returncode != 0:
@@ -211,13 +261,17 @@ def restore(project, model: str, version: Version) -> None:
     if found is None or not _valid_folder(found.get("folder")):
         raise PrintbenchError(f"Model {model} not in {version}")
     folder = found["folder"]
+    if data.get("format", 1) != project.meta.format:
+        raise PrintbenchError(f"Version {version} uses another project layout; "
+                              "its models cannot be restored here")
     had_wip = git.wip_branch() is not None
     before_committed = commit_turn(project, "Before restore")
     wip = ensure_wip(project)
     lit = "--literal-pathspecs"
-    git.run(lit, "rm", "-r", "-q", "--ignore-unmatch", "--", folder)
-    if git.run(lit, "ls-tree", "-d", "--name-only", f"refs/tags/{tag}", "--", folder):
-        git.run(lit, "checkout", f"refs/tags/{tag}", "--", folder)
+    for d in model_dirs(project.meta.format, folder):
+        git.run(lit, "rm", "-r", "-q", "--ignore-unmatch", "--", d)
+        if git.run(lit, "ls-tree", "-d", "--name-only", f"refs/tags/{tag}", "--", d):
+            git.run(lit, "checkout", f"refs/tags/{tag}", "--", d)
     _reload_meta(project)
     if not any(m.folder == folder for m in project.meta.models):
         # The model was removed since that version: bring back its metadata too.

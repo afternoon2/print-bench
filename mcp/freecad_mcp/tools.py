@@ -20,9 +20,11 @@ class _InvalidModel(Exception):
     pass
 
 
-def _model_file_base(args):
-    """Return the absolute <project>/<folder>/<folder> path for a model.
+def _model_files(args):
+    """Return the absolute (.FCStd, .stl, .3mf) paths of a model.
 
+    Projects with "format" 2 keep them in src/<folder>/ and out/<folder>/, older ones
+    together in <folder>/ (the same rule as printbench/layout.py).
     Raises _InvalidModel if the project or the folder is not valid.
     """
     folder = args.get("folder")
@@ -41,14 +43,17 @@ def _model_file_base(args):
     try:
         with open(meta_path, encoding="utf-8") as fh:
             meta = json.load(fh)
+        legacy = meta.get("format", 1) < 2
         folders = [m.get("folder") for m in meta.get("models", []) if isinstance(m, dict)]
-    except (OSError, ValueError, AttributeError) as exc:
+    except (OSError, ValueError, AttributeError, TypeError) as exc:
         raise _InvalidModel(f"Cannot read {meta_path}: {exc}") from exc
     if folder not in folders:
         known = ", ".join(f for f in folders if isinstance(f, str)) or "none"
         raise _InvalidModel(
             f"No model folder {folder!r} in project {project_dir}. Models: {known}.")
-    return os.path.join(project_dir, folder, folder)
+    src, out = (os.path.join(project_dir, *([] if legacy else [top]), folder, folder)
+                for top in ("src", "out"))
+    return src + ".FCStd", out + ".stl", out + ".3mf"
 
 
 _MODEL_SCHEMA = {
@@ -166,10 +171,12 @@ def register_tools(server, client, run_headless=_headless.run_headless):
     # -- export_model -----------------------------------------------------
     def export_model(args):
         try:
-            base = _model_file_base(args)
+            fcstd, stl, threemf = _model_files(args)
         except _InvalidModel as exc:
             return _text(f"Error: {exc}")
-        result = client.export_model(base + ".FCStd", base + ".stl", base + ".3mf")
+        # The bridge only creates the .FCStd's folder; git does not keep an empty out/<folder>/.
+        os.makedirs(os.path.dirname(stl), exist_ok=True)
+        result = client.export_model(fcstd, stl, threemf)
         if not result.get("ok"):
             return _text("Export failed: " + (result.get("error") or "unknown error"))
         return _text(f"Exported model {args['folder']!r}:\n"
@@ -178,9 +185,10 @@ def register_tools(server, client, run_headless=_headless.run_headless):
     server.register_tool(
         "export_model",
         "Save a model of the current print-bench project. Saves the model's "
-        "FreeCAD document as <folder>/<folder>.FCStd and writes <folder>/<folder>.stl "
-        "and <folder>/<folder>.3mf from the visible solids. Call it at the end of "
-        "every change. The active FreeCAD document must be this model's document "
+        "FreeCAD document as src/<folder>/<folder>.FCStd and writes "
+        "out/<folder>/<folder>.stl and out/<folder>/<folder>.3mf from the visible solids "
+        "(all three in <folder>/ in older projects without src/ and out/). Call it at the "
+        "end of every change. The active FreeCAD document must be this model's document "
         "or a new, unsaved document.",
         _MODEL_SCHEMA,
         export_model,
@@ -189,10 +197,9 @@ def register_tools(server, client, run_headless=_headless.run_headless):
     # -- close_model ------------------------------------------------------
     def close_model(args):
         try:
-            base = _model_file_base(args)
+            fcstd = _model_files(args)[0]
         except _InvalidModel as exc:
             return _text(f"Error: {exc}")
-        fcstd = base + ".FCStd"
         result = client.close_document(fcstd)
         if not result.get("ok"):
             return _text("Close failed: " + (result.get("error") or "unknown error"))
@@ -203,7 +210,7 @@ def register_tools(server, client, run_headless=_headless.run_headless):
     server.register_tool(
         "close_model",
         "Close the FreeCAD document of a model in the current print-bench project "
-        "(<folder>/<folder>.FCStd) without saving. Call it before the model's files "
+        "(src/<folder>/<folder>.FCStd) without saving. Call it before the model's files "
         "are discarded or restored. Does nothing if the document is not open.",
         _MODEL_SCHEMA,
         close_model,

@@ -29,7 +29,7 @@ class HookTest(unittest.TestCase):
     def project(self):
         p = create_project(load_config(), "Stand", None)
         add_model(p, "Vertical", "PLA")
-        (p.root / "vertical" / "vertical.stl").write_bytes(b"solid")
+        (p.root / "out/vertical/vertical.stl").write_bytes(b"solid")
         return p
 
     def test_outside_project_silent(self):

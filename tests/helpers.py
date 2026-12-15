@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,16 @@ def write_config(env, printers):
     )
     save_config(cfg)
     return cfg
+
+
+def make_legacy(project):
+    """Turn a new project without models into one made before format 2, saved on main."""
+    for name in ("in", "src", "out"):
+        shutil.rmtree(project.root / name)
+    (project.root / "README.md").unlink()
+    project.meta.format = 1
+    project.save_meta()
+    project.git.commit_all("Legacy layout")
 
 
 def run_cli(*args, cwd=None):

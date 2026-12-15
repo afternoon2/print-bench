@@ -11,6 +11,7 @@ from printbench.errors import PrintbenchError
 from printbench.freecad_find import find_freecad
 from printbench.picker import PickerCancelled, PickerUnavailable, pick_folder
 from printbench.install import setup, sync
+from printbench.layout import source_dir
 from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project, find_project
 from printbench.terminal import TerminalUnavailable, manual_line, open_session, resolve
@@ -124,7 +125,7 @@ def _model_add(args) -> int:
     if project is None:
         raise PrintbenchError("Not inside a print-bench project")
     model = add_model(project, args.name, args.filament)
-    print(f"Added model {model.name} in {project.root / model.folder}")
+    print(f"Added model {model.name} in {project.root / source_dir(project.meta.format, model.folder)}")
     return 0
 
 
