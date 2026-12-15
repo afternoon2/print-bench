@@ -1,7 +1,6 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-  <img src="assets/logo-light.svg" alt="print-bench logo" width="120">
-</picture>
+<p align="center">
+  <img src="assets/icon.svg" alt="print-bench logo" width="128">
+</p>
 
 # print-bench
 
