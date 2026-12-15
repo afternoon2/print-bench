@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="print-bench">
+  <rect width="96" height="96" rx="21" fill="#1E2530"/>
+  <g transform="translate(10.4 11.6) scale(1.175)">
+  <g fill="none" stroke-width="8" stroke-linecap="round">
+    <path stroke="#F3F1EC" d="M8 58h9M47 58h9M8 48h9M47 48h9M8 38h48"/>
+    <path stroke="#F26B1D" d="M8 28h28"/>
+  </g>
+  <path fill="#F3F1EC" stroke="#F3F1EC" stroke-width="2" stroke-linejoin="round" d="M26 3h20v10l-7 8h-6l-7-8z"/>
+  </g>
+</svg>

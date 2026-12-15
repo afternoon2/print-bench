@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.svg" alt="print-bench logo" width="128">
+</p>
+
 # print-bench
 
 Agent-driven 3D print design in FreeCAD, with automatic git history and versions. A Claude Code plugin around a portable, stdlib-only Python CLI (`printbench`), a FreeCAD MCP server and a skill. Each print project is a git repo with the same folders (`in/`, `src/`, `out/`); every agent turn is committed, and you save named versions (`1.0.0`, `1.1.0`, ...) when you are happy.

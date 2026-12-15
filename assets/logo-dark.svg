@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="print-bench">
+  <g fill="none" stroke-width="8" stroke-linecap="round">
+    <path stroke="#F3F1EC" d="M8 58h9M47 58h9M8 48h9M47 48h9M8 38h48"/>
+    <path stroke="#F26B1D" d="M8 28h28"/>
+  </g>
+  <path fill="#F3F1EC" stroke="#F3F1EC" stroke-width="2" stroke-linejoin="round" d="M26 3h20v10l-7 8h-6l-7-8z"/>
+</svg>
