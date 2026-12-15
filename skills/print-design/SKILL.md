@@ -12,12 +12,12 @@ description: Use when designing or changing a 3D-printable model in a print-benc
 - If it is not clear which model the user means, ask the user.
 - Older projects keep all files of a model in `<folder>/`. These projects have no `src/` and `out/`, and have `"format": 1` in `.printbench/project.json`. Keep that layout in these projects.
 - `README.md` contains the project name and a few sentences about the project. When you know what the user wants, replace the generic line. Add nothing else.
-- For a new model, run `printbench model add "<name>" --filament <FILAMENT>` before you do other work on it.
+- For a new model, run `printbench model add '<name>' --filament <FILAMENT>` before you do other work on it. Write each `'` in the name as `'\''`.
 - Change only `README.md` and the files in the folders of the current model.
 
 ## Modelling
-- Use the `printbench-freecad` MCP tools: `run_python`, `get_screenshot`, `get_scene`, `run_headless`, `connection_status`, `export_model`. Only this server has `export_model`.
-- Make parametric models. Use named sketches, and use spreadsheet or property values for key dimensions. Then the dimensions are easy to change later.
+- Use the `printbench-freecad` MCP tools: `run_python`, `get_screenshot`, `get_scene`, `run_headless`, `connection_status`, `export_model`, `close_model`. Only this server has `export_model`.
+- Make parametric models. Use named sketches. Use spreadsheet or property values for key dimensions. Then the dimensions are easy to change later.
 - Prefer one body for each printable part.
 - After each significant step, check your work with `get_screenshot` and `get_scene`.
 - For parts that fit together, use the clearance from `AGENTS.md`. Never make a wall thinner than the minimum wall.
@@ -28,6 +28,6 @@ description: Use when designing or changing a 3D-printable model in a print-benc
 - Each turn that changes files becomes one commit on a work-in-progress branch. Saved versions have numbers in the form `X.Y.Z`. The numbers start at `1.0.0` by default.
 - Commands for the user: `printbench status`, `printbench save-version`, `printbench discard`, `printbench restore`, `printbench versions`, `printbench list`, `printbench open-in-slicer`.
 - Before `discard` or `restore`, close the document of the model with `close_model`. Then FreeCAD cannot overwrite the files.
-- Work in the project folder itself. Never work in a git worktree, and never use worktree isolation. History runs only in the project folder, on `main` or on the work-in-progress branch.
+- Work in the project folder itself. Never work in a git worktree. Never use worktree isolation. History runs only in the project folder, on `main` or on the work-in-progress branch.
 - If `printbench status` warns that automatic history is off, tell the user why. Ask the user to open the project folder again.
 - Outside Claude Code, hooks do not run. There, run `printbench commit-turn` at the end of each turn.

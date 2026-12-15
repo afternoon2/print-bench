@@ -4,15 +4,15 @@ allowed-tools: Bash(printbench:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/printbench:*),
 ---
 Set up print-bench as a short guided flow. Obey these rules in every step:
 
-- Write as little text as possible. Write one line for each step at most.
-- Ask each question with the AskUserQuestion tool, unless the step tells you to ask in plain text. Put the default option first and add ` (default)` to its label.
+- Write as little text of your own as possible. Write one line of your own text for each step at most. This limit does not apply to command output and errors that a step tells you to show.
+- Ask each question with the AskUserQuestion tool, unless the step tells you to ask in plain text. Put the default option first. Add ` (default)` to its label.
 - In each command, put each folder, path and printer name in single quotes. Write each `'` in the full path or name as `'\''`. A folder name can contain `$`, `"` or a backtick.
 
 1. **FreeCAD.** Run `printbench find-freecad`. Show the one line that it prints, without changes. If it exits 1 (`FreeCAD not found, please install it`), stop here. Do not do the other steps.
 2. **Projects folder.** Say this line: "Choose the projects folder in the dialog (it may open behind this window)."
    Then run `printbench pick-folder` with a Bash timeout of 600000 ms, because the dialog waits for the user.
    - Exit 0: the command prints the path of the folder. Use this folder.
-   - Exit 3: the user cancelled the dialog. Keep the current folder, and omit `--projects-dir` in step 8. Tell the user that you keep the current folder. On a first setup, that folder is `~/Documents/3D Prints`.
+   - Exit 3: the user cancelled the dialog. Keep the current folder. Omit `--projects-dir` in step 8. Tell the user that you keep the current folder. On a first setup, that folder is `~/Documents/3D Prints`.
    - Exit 2 (no dialog is available, or the dialog timed out): ask for the folder in plain text. The default is `~/Documents/3D Prints`.
    - Exit 1: show the error. Then ask for the folder as for exit 2.
    - Bash timeout: ask for the folder as for exit 2.
@@ -30,7 +30,7 @@ Set up print-bench as a short guided flow. Obey these rules in every step:
    - Add `--default` only if step 3 listed no printers, and only to the first printer that you add.
    - If the command fails, show the error. Ask the user how to continue.
 7. **More printers.** Ask "Add another printer?" with the options `No (default)` and `Yes`. If the answer is Yes, go to step 4.
-8. **Finish.** Select the options, then run `printbench setup` one time with them:
+8. **Finish.** Select the options from this list. Then run `printbench setup` one time with them.
    - `--projects-dir '<folder>'`: omit this option if the user cancelled the dialog in step 2.
    - `--freecad-app '<path>'`: add this option only if the path from step 1 ends in `.app`.
 

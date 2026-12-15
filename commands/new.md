@@ -3,10 +3,14 @@ description: Create a new print-bench project
 argument-hint: <project name>
 allowed-tools: Bash(printbench:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/printbench:*), mcp__ccd_session__start_session
 ---
+The project name is: $ARGUMENTS
+
 ## 1. Create the project
 
+In shell commands, put the project name and the printer name in single quotes. Write each `'` in the full name as `'\''`. A name can contain `$`, `"` or a backtick.
+
 1. Run `printbench printer list`. If the user has more than one printer, ask which printer to use.
-2. Run `printbench new "$ARGUMENTS"`. If the user chose a printer, add `--printer "<name>"`. The command prints the project folder.
+2. Run `printbench new '<project name>'`. If the user chose a printer, add `--printer '<name>'`. The command prints the project folder.
 
 ## 2. Open a design session in the project folder
 
@@ -39,5 +43,5 @@ In shell commands, put the folder in single quotes. Write each `'` in the full f
      - The project folder.
      - Input files go in the `in/` folder of the project.
      - The place where Claude Code now runs. The `Opened …` line names it.
-   - Exit 2: the command could not open a terminal, or no terminal ran the session. Tell the user the project folder. Tell the user to design in a new Claude Code session in that folder. Show the line that the command printed in a `bash` block.
+   - Exit 2: the command could not open a terminal, or no terminal ran the session. Tell the user the project folder. Tell the user to design in a new Claude Code session in that folder. The command prints an `error:` line and a `cd … && claude` line. Tell the user the reason from the `error:` line. Show only the `cd … && claude` line in a `bash` block.
    - Exit 1: show the error. Show `cd '<folder>' && claude` in a `bash` block.
