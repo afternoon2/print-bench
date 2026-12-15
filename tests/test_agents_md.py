@@ -16,7 +16,7 @@ ALL_LINES = [
 
 
 def meta(printer):
-    return ProjectMeta(format=1, name="Stand", slug="stand", printer=printer, models=[])
+    return ProjectMeta(format=2, name="Stand", slug="stand", printer=printer, models=[])
 
 
 class AgentsMdTest(unittest.TestCase):
@@ -26,7 +26,8 @@ class AgentsMdTest(unittest.TestCase):
         for s in ["250 × 210 × 220 mm", "Minimum wall thickness: 0.8 mm",
                   "- TPU: walls at least 1.2 mm", "Multi-material: no.",
                   "## Printer: Test MK4", "Fit clearance: 0.2 mm",
-                  "printbench-freecad", "export_model", "printbench commit-turn"]:
+                  "printbench-freecad", "export_model", "printbench commit-turn",
+                  "`in/`", "`src/<model>/`", "`out/<model>/`", "`README.md`"]:
             self.assertIn(s, text)
         self.assertNotIn("- PETG:", text)
 

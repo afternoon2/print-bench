@@ -3,10 +3,11 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from printbench.agents_md import render_agents_md
+from printbench.agents_md import render_agents_md, render_readme
 from printbench.config import Config, Printer
 from printbench.errors import PrintbenchError
 from printbench.gitops import Git
+from printbench.layout import FORMAT, INPUT, OUTPUT, SOURCE, model_dirs
 from printbench.slug import slugify
 
 META_PATH = Path(".printbench") / "project.json"
@@ -82,10 +83,14 @@ def create_project(cfg: Config, name: str, printer_name) -> Project:
     except FileExistsError:
         raise PrintbenchError(f"Project folder already exists: {root}")
     try:
-        meta = ProjectMeta(format=1, name=name, slug=slug, printer=printer, models=[])
+        meta = ProjectMeta(format=FORMAT, name=name, slug=slug, printer=printer, models=[])
         project = Project(root, meta)
         (root / "AGENTS.md").write_text(render_agents_md(meta), encoding="utf-8")
         (root / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        (root / "README.md").write_text(render_readme(meta), encoding="utf-8")
+        for folder in (INPUT, SOURCE, OUTPUT):
+            (root / folder).mkdir()
+            (root / folder / ".gitkeep").touch()  # git does not keep empty folders
         (root / ".gitattributes").write_text(_GITATTRIBUTES, encoding="utf-8")
         (root / ".gitignore").write_text(_GITIGNORE, encoding="utf-8")
         project.save_meta()
@@ -122,7 +127,8 @@ def add_model(project: Project, name: str, filament: str) -> ModelMeta:
     printer = project.meta.printer
     if filament not in printer.filaments:
         raise PrintbenchError(f"Filament {filament} not supported by {printer.name}")
-    (project.root / folder).mkdir(exist_ok=True)
+    for d in model_dirs(project.meta.format, folder):
+        (project.root / d).mkdir(parents=True, exist_ok=True)
     model = ModelMeta(name=name, folder=folder, filament=filament)
     project.meta.models.append(model)
     project.save_meta()

@@ -144,8 +144,8 @@ class ConnectionStatusToolTests(unittest.TestCase):
         self.assertIn("not", result["content"][0]["text"].lower())
 
 
-def make_project(root, folders=("wall-hook",)):
-    meta = {"format": 1, "name": "Demo", "slug": "demo", "printer": "Test MK4",
+def make_project(root, folders=("wall-hook",), format=2):
+    meta = {"format": format, "name": "Demo", "slug": "demo", "printer": "Test MK4",
             "models": [{"name": f, "folder": f, "filament": "PLA"} for f in folders]}
     (root / ".printbench").mkdir(parents=True)
     (root / ".printbench" / "project.json").write_text(json.dumps(meta))
@@ -167,8 +167,9 @@ class ModelToolTestCase(unittest.TestCase):
         self.server = build(self.client)
 
     def paths(self, folder="wall-hook", project=None):
-        base = os.path.join(str(project or self.project), folder, folder)
-        return base + ".FCStd", base + ".stl", base + ".3mf"
+        root = str(project or self.project)
+        out = os.path.join(root, "out", folder, folder)
+        return os.path.join(root, "src", folder, folder) + ".FCStd", out + ".stl", out + ".3mf"
 
     def text(self, result):
         self.assertFalse(result["isError"])
@@ -183,6 +184,21 @@ class ExportModelToolTests(ModelToolTestCase):
         text = self.text(result)
         for path in self.paths():
             self.assertIn(path, text)
+
+    def test_creates_the_output_folder(self):
+        # The bridge in FreeCAD only creates the folder of the .FCStd.
+        call(self.server, "export_model",
+             {"folder": "wall-hook", "project_dir": str(self.project)})
+        self.assertTrue((self.project / "out/wall-hook").is_dir())
+
+    def test_legacy_project_keeps_one_folder_per_model(self):
+        old = self.root / "old"
+        make_project(old, format=1)
+        call(self.server, "export_model", {"folder": "wall-hook", "project_dir": str(old)})
+        base = str(old / "wall-hook" / "wall-hook")
+        self.assertEqual(self.client.calls,
+                         [("export_model", base + ".FCStd", base + ".stl", base + ".3mf")])
+        self.assertFalse((old / "out").exists())
 
     def test_project_dir_defaults_to_claude_project_dir(self):
         os.environ["CLAUDE_PROJECT_DIR"] = str(self.project)
@@ -251,7 +267,8 @@ class ExportModelToolTests(ModelToolTestCase):
         listed = self.server.handle_message(
             {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
         tool = next(t for t in listed["result"]["tools"] if t["name"] == "export_model")
-        self.assertIn("<folder>/<folder>.FCStd", tool["description"])
+        self.assertIn("src/<folder>/<folder>.FCStd", tool["description"])
+        self.assertIn("out/<folder>/<folder>.stl", tool["description"])
         self.assertIn("end of every change", tool["description"])
         self.assertEqual(tool["inputSchema"]["required"], ["folder"])
 

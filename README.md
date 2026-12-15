@@ -1,6 +1,6 @@
 # print-bench
 
-Agent-driven 3D print design in FreeCAD, with automatic git history and versions. A Claude Code plugin around a portable, stdlib-only Python CLI (`printbench`), a FreeCAD MCP server and a skill. Each print project is a git repo with one folder per model; every agent turn is committed, and you save named versions (`1.0.0`, `1.1.0`, ...) when you are happy.
+Agent-driven 3D print design in FreeCAD, with automatic git history and versions. A Claude Code plugin around a portable, stdlib-only Python CLI (`printbench`), a FreeCAD MCP server and a skill. Each print project is a git repo with the same folders (`in/`, `src/`, `out/`); every agent turn is committed, and you save named versions (`1.0.0`, `1.1.0`, ...) when you are happy.
 
 ## Requirements
 - macOS (Linux should work but is untested)
@@ -18,9 +18,19 @@ Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` fold
 
 ## Daily flow
 1. `/print-bench:new My project` creates the project folder and git repo.
-2. `/print-bench:new` then opens a design session in that folder: in the Claude desktop app a new session, elsewhere a new terminal tab or window running `claude`. If it cannot, start a Claude Code session in that folder yourself (the project folder itself, without worktree isolation: automatic history does not run in a linked git worktree or on another branch, and `printbench status` warns about it) and ask for a design. The agent exports `.FCStd`, `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.
+2. `/print-bench:new` then opens a design session in that folder: in the Claude desktop app a new session, elsewhere a new terminal tab or window running `claude`. If it cannot, start a Claude Code session in that folder yourself (the project folder itself, without worktree isolation: automatic history does not run in a linked git worktree or on another branch, and `printbench status` warns about it) and ask for a design. Put photos, models or notes for the agent in `in/`. The agent saves a `.FCStd` and exports `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.
 3. `/print-bench:save-version` saves the work as a version (it suggests the number and asks for a note).
 4. `/print-bench:discard` throws the work in progress away; `/print-bench:restore <model> <X.Y.Z>` brings a model back from a version; `/print-bench:slicer <model>` opens its `.3mf` in your slicer.
+
+## Project folders
+```
+AGENTS.md    printer limits, materials and rules for the agent
+README.md    a few sentences on what the project is about
+in/          your input for the agent: photos, .3mf, .stl, notes, anything
+src/<model>/ the agent's working files (FreeCAD)
+out/<model>/ exported .stl and .3mf
+```
+`/print-bench:discard` keeps your files in `in/`. Projects made before this layout keep one folder per model and still work.
 
 ## Commands
 

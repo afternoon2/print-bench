@@ -9,7 +9,7 @@ from printbench.config import load_config
 from printbench.errors import PrintbenchError
 from printbench.gitops import Git
 from printbench.project import add_model, create_project, find_project, open_project
-from tests.helpers import TempEnv, make_printer, run_cli, write_config
+from tests.helpers import TempEnv, make_legacy, make_printer, run_cli, write_config
 
 _ENV_CLEAR = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
               "GIT_COMMITTER_EMAIL", "EMAIL")
@@ -32,8 +32,8 @@ class ProjectTest(unittest.TestCase):
     def test_create_writes_scaffold_and_commits_on_main(self):
         p = self.make()
         self.assertEqual(p.root, self.env.projects_dir / "paper-towel-stand")
-        for f in ("AGENTS.md", "CLAUDE.md", ".gitattributes", ".gitignore",
-                  ".printbench/project.json"):
+        for f in ("AGENTS.md", "CLAUDE.md", "README.md", ".gitattributes", ".gitignore",
+                  ".printbench/project.json", "in/.gitkeep", "src/.gitkeep", "out/.gitkeep"):
             self.assertTrue((p.root / f).exists(), f)
         self.assertEqual((p.root / "CLAUDE.md").read_text(), "@AGENTS.md\n")
         self.assertEqual(git(p.root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip(), "main")
@@ -42,6 +42,11 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(git(p.root, "tag").stdout.strip(), "")
         self.assertEqual(git(p.root, "status", "--porcelain").stdout.strip(), "")
         self.assertEqual(open_project(p.root).meta.name, "Paper Towel Stand")
+        self.assertEqual(open_project(p.root).meta.format, 2)
+
+    def test_readme_only_says_what_the_project_is(self):
+        self.assertEqual((self.make().root / "README.md").read_text(),
+                         "# Paper Towel Stand\n\n3D-printable models designed in FreeCAD.\n")
 
     def test_create_refuses_existing_folder(self):
         target = self.env.projects_dir / "paper-towel-stand"
@@ -99,11 +104,21 @@ class ProjectTest(unittest.TestCase):
         p = self.make()
         m = add_model(p, "Vertical Holder", "TPU")
         self.assertEqual((m.name, m.folder, m.filament), ("Vertical Holder", "vertical-holder", "TPU"))
-        self.assertTrue((p.root / "vertical-holder").is_dir())
+        self.assertTrue((p.root / "src/vertical-holder").is_dir())
+        self.assertTrue((p.root / "out/vertical-holder").is_dir())
+        self.assertFalse((p.root / "vertical-holder").exists())
         again = open_project(p.root)
         self.assertEqual(again.model("Vertical Holder").folder, "vertical-holder")
         self.assertEqual(again.model("vertical-holder").filament, "TPU")
         self.assertIsNone(again.model("nope"))
+
+    def test_add_model_in_a_legacy_project_makes_one_folder(self):
+        p = self.make()
+        make_legacy(p)
+        add_model(open_project(p.root), "Base", "PLA")
+        self.assertTrue((p.root / "base").is_dir())
+        self.assertFalse((p.root / "src").exists())
+        self.assertFalse((p.root / "out").exists())
 
     def test_add_model_rejects_duplicate(self):
         p = self.make()
@@ -121,7 +136,7 @@ class ProjectTest(unittest.TestCase):
     def test_find_project_walks_up(self):
         p = self.make()
         add_model(p, "Vertical", "PLA")
-        found = find_project(p.root / "vertical")
+        found = find_project(p.root / "src/vertical")
         self.assertEqual(found.root.resolve(), p.root.resolve())
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(find_project(Path(d)))
@@ -133,7 +148,8 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), str(path))
         r = run_cli("model", "add", "Clip", cwd=path)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue((path / "clip").is_dir())
+        self.assertTrue((path / "src/clip").is_dir())
+        self.assertEqual(r.stdout.strip(), f"Added model Clip in {(path / 'src/clip').resolve()}")
 
     def test_cli_model_add_outside_project(self):
         with tempfile.TemporaryDirectory() as d:

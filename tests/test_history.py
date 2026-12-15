@@ -11,7 +11,7 @@ from printbench.history import list_projects, list_versions, open_in_slicer
 from printbench.project import add_model, create_project
 from printbench.versions import Version
 from printbench.work import commit_turn, save_version
-from tests.helpers import run_cli
+from tests.helpers import make_legacy, run_cli
 from tests.test_work import ProjectTestCase, git
 
 
@@ -20,7 +20,7 @@ class HistoryTest(ProjectTestCase):
         if not self.p.model(name):
             add_model(self.p, name, "PLA")
         folder = self.p.model(name).folder
-        (self.p.root / folder / f"{folder}.3mf").write_bytes(content)
+        (self.p.root / "out" / folder / f"{folder}.3mf").write_bytes(content)
 
     def two_versions(self):
         self.write_model("Vertical", b"v1")
@@ -61,13 +61,26 @@ class HistoryTest(ProjectTestCase):
         open_in_slicer(self.p, "vertical", None)
         self.assertEqual(out.read_bytes(), b"changed")
 
+    def test_open_in_slicer_legacy_layout(self):
+        make_legacy(self.p)
+        add_model(self.p, "Vertical", "PLA")
+        mf = self.p.root / "vertical/vertical.3mf"
+        mf.write_bytes(b"v1")
+        save_version(self.p, None, None)
+        os.environ["PRINTBENCH_OPEN_CMD"] = "true"
+        self.addCleanup(os.environ.pop, "PRINTBENCH_OPEN_CMD", None)
+        self.assertEqual(open_in_slicer(self.p, "vertical", None), mf)
+        # The version's own layout counts, not the project's current one.
+        self.p.meta.format = 2
+        self.assertEqual(open_in_slicer(self.p, "vertical", Version(1, 0, 0)).read_bytes(), b"v1")
+
     def test_open_in_slicer_missing_file(self):
         self.two_versions()
         os.environ["PRINTBENCH_OPEN_CMD"] = "true"
         self.addCleanup(os.environ.pop, "PRINTBENCH_OPEN_CMD", None)
         with self.assertRaisesRegex(PrintbenchError, "No .3mf for horizontal in 1.0.0"):
             open_in_slicer(self.p, "horizontal", Version(1, 0, 0))
-        (self.p.root / "horizontal" / "horizontal.3mf").unlink()
+        (self.p.root / "out/horizontal/horizontal.3mf").unlink()
         with self.assertRaisesRegex(PrintbenchError, "No .3mf for horizontal in working copy"):
             open_in_slicer(self.p, "horizontal", None)
 
@@ -93,7 +106,7 @@ class ProjectListTest(ProjectTestCase):
         cfg = load_config()
         other = create_project(cfg, "Alpha", None)
         add_model(other, "Box", "PLA")
-        (other.root / "box" / "box.3mf").write_bytes(b"x")
+        (other.root / "out/box/box.3mf").write_bytes(b"x")
         save_version(other, None, None)
         add_model(self.p, "Vertical", "PLA")
         commit_turn(self.p, "start")

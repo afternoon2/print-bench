@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from printbench.errors import PrintbenchError
+from printbench.layout import output_dir
 from printbench.project import META_PATH, open_project
 from printbench.versions import Version, latest_version
 from printbench.work import _valid_folder
@@ -104,17 +105,17 @@ def open_in_slicer(project, model: str, version) -> Path:
     label = str(version) if version else "working copy"
     if version is None:
         meta = project.model(model)
-        folder = meta.folder if meta else None
+        folder, fmt = (meta.folder if meta else None), project.meta.format
     else:
         data = _tag_meta(project.git, str(version))
         found = next((m for m in data.get("models", [])
                       if model in (m.get("name"), m.get("folder"))), None)
-        folder = found.get("folder") if found else None
+        folder, fmt = (found.get("folder") if found else None), data.get("format", 1)
     if not _valid_folder(folder):
         raise PrintbenchError(f"No .3mf for {model} in {label}")
-    rel = f"{folder}/{folder}.3mf"
+    rel = f"{output_dir(fmt, folder)}/{folder}.3mf"
     if version is None:
-        path = project.root / folder / f"{folder}.3mf"
+        path = project.root / rel
         if not path.is_file():
             raise PrintbenchError(f"No .3mf for {model} in {label}")
     else:

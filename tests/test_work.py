@@ -12,7 +12,7 @@ from printbench.errors import PrintbenchError
 from printbench.project import add_model, create_project, open_project
 from printbench.versions import Version
 from printbench.work import commit_turn, discard, restore, save_version, status, turn_message
-from tests.helpers import TempEnv, make_printer, run_cli, write_config
+from tests.helpers import TempEnv, make_legacy, make_printer, run_cli, write_config
 
 
 def git(root, *args):
@@ -28,8 +28,7 @@ class ProjectTestCase(unittest.TestCase):
 
     def change(self, content=b"solid"):
         add_model(self.p, "Vertical", "PLA") if not self.p.model("vertical") else None
-        (self.p.root / "vertical").mkdir(exist_ok=True)
-        (self.p.root / "vertical" / "vertical.stl").write_bytes(content)
+        (self.p.root / "out/vertical/vertical.stl").write_bytes(content)
 
 
 class WorkTest(ProjectTestCase):
@@ -63,7 +62,7 @@ class WorkTest(ProjectTestCase):
         self.assertTrue(commit_turn(self.p, "two"))
         self.assertRegex(git(self.p.root, "rev-parse", "--abbrev-ref", "HEAD"), r"^wip/")
         restore(self.p, "vertical", Version(1, 0, 0))
-        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"A")
+        self.assertEqual((self.p.root / "out/vertical/vertical.stl").read_bytes(), b"A")
         discard(self.p)
         self.assertEqual(git(self.p.root, "rev-parse", "--abbrev-ref", "HEAD"), "main")
 
@@ -79,8 +78,8 @@ class WorkTest(ProjectTestCase):
         self.change()
         commit_turn(self.p, None)
         msg = git(self.p.root, "log", "-1", "--format=%s")
-        self.assertEqual(msg, "Turn: .printbench/project.json, vertical/vertical.stl")
-        self.assertEqual(turn_message(None, ["vertical/vertical.stl"]), "Turn: vertical/vertical.stl")
+        self.assertEqual(msg, "Turn: .printbench/project.json, out/vertical/vertical.stl")
+        self.assertEqual(turn_message(None, ["out/vertical/vertical.stl"]), "Turn: out/vertical/vertical.stl")
 
     def test_second_turn_stays_on_same_wip(self):
         self.change()
@@ -116,7 +115,7 @@ class WorkTest(ProjectTestCase):
     def test_status_unsaved_follows_renames_and_wip(self):
         self.change()
         commit_turn(self.p, "one")
-        git(self.p.root, "mv", "vertical/vertical.stl", "vertical/renamed.stl")
+        git(self.p.root, "mv", "out/vertical/vertical.stl", "out/vertical/renamed.stl")
         (self.p.root / "AGENTS.md").write_text("edited")
         st = status(self.p)
         self.assertEqual(st.unsaved, ["AGENTS.md", "vertical"])
@@ -229,7 +228,7 @@ class SaveDiscardRestoreTest(ProjectTestCase):
     def test_adding_model_suggests_major(self):
         self.save_v1()
         add_model(self.p, "horizontal", "PLA")
-        self.write("horizontal/horizontal.stl", b"H")
+        self.write("out/horizontal/horizontal.stl", b"H")
         commit_turn(self.p, "add horizontal")
         self.assertEqual(status(self.p).suggested, Version(2, 0, 0))
         self.assertEqual(save_version(self.p, None, None), Version(2, 0, 0))
@@ -237,7 +236,7 @@ class SaveDiscardRestoreTest(ProjectTestCase):
     def test_changing_model_suggests_minor(self):
         self.save_v1()
         add_model(self.p, "horizontal", "PLA")
-        self.write("horizontal/horizontal.stl", b"H")
+        self.write("out/horizontal/horizontal.stl", b"H")
         save_version(self.p, None, None)
         self.change(b"B")
         commit_turn(self.p, "change")
@@ -252,7 +251,7 @@ class SaveDiscardRestoreTest(ProjectTestCase):
         self.assertTrue(self.head().startswith("wip/"))
         self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
         self.assertEqual(git(self.p.root, "log", "-1", "--format=%s"), "Final changes")
-        self.assertEqual(git(self.p.root, "show", "HEAD:vertical/vertical.stl"), "B")
+        self.assertEqual(git(self.p.root, "show", "HEAD:out/vertical/vertical.stl"), "B")
         self.assertEqual(git(self.p.root, "rev-parse", "main"), main_before)
         self.assertEqual(git(self.p.root, "tag", "--list"), "1.0.0")
 
@@ -343,12 +342,13 @@ class SaveDiscardRestoreTest(ProjectTestCase):
         self.save_v1()
         self.write("x.FCBak", b"backup")
         add_model(self.p, "horizontal", "PLA")
-        self.write("horizontal/horizontal.stl", b"H")
+        self.write("out/horizontal/horizontal.stl", b"H")
         commit_turn(self.p, "add horizontal")
-        self.write("horizontal/extra.txt", b"untracked")
+        self.write("src/horizontal/extra.txt", b"untracked")
         self.write("stray.txt", b"untracked")
         discard(self.p)
-        self.assertFalse((self.p.root / "horizontal").exists())
+        self.assertFalse((self.p.root / "src/horizontal").exists())
+        self.assertFalse((self.p.root / "out/horizontal").exists())
         self.assertFalse((self.p.root / "stray.txt").exists())
         self.assertNotIn("horizontal", (self.p.root / ".printbench/project.json").read_text())
         self.assertIsNone(self.p.model("horizontal"))
@@ -359,9 +359,9 @@ class SaveDiscardRestoreTest(ProjectTestCase):
 
     def test_discard_uncommitted_changes_on_main(self):
         self.save_v1()
-        self.write("vertical/vertical.stl", b"changed")
+        self.write("out/vertical/vertical.stl", b"changed")
         discard(self.p)
-        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"A")
+        self.assertEqual((self.p.root / "out/vertical/vertical.stl").read_bytes(), b"A")
         self.assertEqual(self.wips(), "")
 
     def test_discard_nothing_errors(self):
@@ -371,14 +371,14 @@ class SaveDiscardRestoreTest(ProjectTestCase):
     def test_restore_replaces_only_that_model(self):
         self.save_v1()
         self.change(b"B")
-        self.write("vertical/extra.txt", b"extra")
+        self.write("src/vertical/extra.txt", b"extra")
         add_model(self.p, "horizontal", "PLA")
-        self.write("horizontal/horizontal.stl", b"H")
+        self.write("out/horizontal/horizontal.stl", b"H")
         self.assertEqual(save_version(self.p, None, None), Version(2, 0, 0))
         restore(self.p, "vertical", Version(1, 0, 0))
-        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"A")
-        self.assertFalse((self.p.root / "vertical/extra.txt").exists())
-        self.assertEqual((self.p.root / "horizontal/horizontal.stl").read_bytes(), b"H")
+        self.assertEqual((self.p.root / "out/vertical/vertical.stl").read_bytes(), b"A")
+        self.assertFalse((self.p.root / "src/vertical/extra.txt").exists())
+        self.assertEqual((self.p.root / "out/horizontal/horizontal.stl").read_bytes(), b"H")
         self.assertEqual(git(self.p.root, "log", "-1", "--format=%s"), "Restore Vertical from 1.0.0")
         self.assertTrue(self.head().startswith("wip/"))
         self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
@@ -391,13 +391,14 @@ class SaveDiscardRestoreTest(ProjectTestCase):
         meta = json.loads(meta_path.read_text())
         meta["models"] = []
         meta_path.write_text(json.dumps(meta))
-        shutil.rmtree(self.p.root / "vertical")
+        shutil.rmtree(self.p.root / "src/vertical")
+        shutil.rmtree(self.p.root / "out/vertical")
         self.p = open_project(self.p.root)
         add_model(self.p, "horizontal", "TPU")
-        self.write("horizontal/horizontal.stl", b"H")
+        self.write("out/horizontal/horizontal.stl", b"H")
         self.assertEqual(save_version(self.p, None, None), Version(2, 0, 0))
         restore(self.p, "vertical", Version(1, 0, 0))
-        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"A")
+        self.assertEqual((self.p.root / "out/vertical/vertical.stl").read_bytes(), b"A")
         self.assertEqual(git(self.p.root, "log", "-1", "--format=%s"), "Restore Vertical from 1.0.0")
         self.assertEqual(git(self.p.root, "status", "--porcelain"), "")
         committed = json.loads(git(self.p.root, "show", "HEAD:.printbench/project.json"))
@@ -457,7 +458,7 @@ class SaveDiscardRestoreTest(ProjectTestCase):
     def test_restore_unknown_model_errors(self):
         self.save_v1()
         add_model(self.p, "horizontal", "PLA")
-        self.write("horizontal/horizontal.stl", b"H")
+        self.write("out/horizontal/horizontal.stl", b"H")
         save_version(self.p, None, None)
         with self.assertRaisesRegex(PrintbenchError, r"^Model horizontal not in 1\.0\.0$"):
             restore(self.p, "horizontal", Version(1, 0, 0))
@@ -475,7 +476,7 @@ class SaveDiscardRestoreTest(ProjectTestCase):
                          (0, "Restored vertical from 1.0.0 (work in progress).\n", ""))
         r = run_cli("discard", cwd=self.p.root)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "Discarded work in progress.\n", ""))
-        self.assertEqual((self.p.root / "vertical/vertical.stl").read_bytes(), b"B")
+        self.assertEqual((self.p.root / "out/vertical/vertical.stl").read_bytes(), b"B")
         r = run_cli("save-version", "1.2", cwd=self.p.root)
         self.assertEqual((r.returncode, r.stderr), (1, "error: Version must look like 1.2.0\n"))
 
@@ -483,3 +484,100 @@ class SaveDiscardRestoreTest(ProjectTestCase):
         for args in (["save-version"], ["discard"], ["restore", "vertical", "1.0.0"]):
             r = run_cli(*args, cwd=self.env.root)
             self.assertEqual((r.returncode, r.stderr), (1, "error: Not inside a print-bench project\n"))
+
+
+class InputFolderTest(ProjectTestCase):
+    """The user's files in in/ are history like any other, but discard never touches them."""
+
+    def put(self, name, content=b"photo"):
+        (self.p.root / "in" / name).write_bytes(content)
+
+    def inputs(self):
+        return {f.name: f.read_bytes() for f in (self.p.root / "in").iterdir()}
+
+    def test_status_shows_inputs_as_one_entry(self):
+        self.put("a.png")
+        self.put("b.png")
+        st = status(self.p)
+        self.assertEqual(st.unsaved, ["in/"])
+        self.assertEqual(st.changed_models, [])
+
+    def test_discard_keeps_inputs(self):
+        self.put("old.png", b"v1")
+        self.put("removed.png")
+        self.change(b"A")
+        save_version(self.p, None, None)
+        self.put("committed.png")
+        self.put("old.png", b"v2")
+        (self.p.root / "in/removed.png").unlink()
+        self.change(b"B")
+        commit_turn(self.p, "one")
+        self.put("new.png")
+        before = self.inputs()
+        discard(self.p)
+        self.assertEqual(self.inputs(), before)
+        self.assertEqual(set(before), {".gitkeep", "old.png", "committed.png", "new.png"})
+        self.assertEqual((self.p.root / "out/vertical/vertical.stl").read_bytes(), b"A")
+        self.assertIsNone(self.p.git.wip_branch())
+        self.assertEqual(self.p.git.current_branch(), "main")
+        self.assertEqual(status(self.p).unsaved, ["in/"])
+
+    def test_discard_with_only_input_changes_has_nothing_to_discard(self):
+        self.put("new.png")
+        with self.assertRaisesRegex(PrintbenchError, "^Nothing to discard$"):
+            discard(self.p)
+        self.assertIn("new.png", self.inputs())
+
+    def test_discard_brings_back_a_deleted_input_folder(self):
+        shutil.rmtree(self.p.root / "in")
+        self.change()
+        discard(self.p)
+        self.assertEqual(set(self.inputs()), {".gitkeep"})
+
+    def test_discard_without_any_input_file(self):
+        (self.p.root / "in/.gitkeep").unlink()
+        self.change()
+        discard(self.p)
+        self.assertIsNone(self.p.model("vertical"))
+
+
+class LegacyLayoutTest(ProjectTestCase):
+    """Projects made before format 2 keep one folder per model."""
+
+    def setUp(self):
+        super().setUp()
+        make_legacy(self.p)
+        self.p = open_project(self.p.root)
+        add_model(self.p, "Vertical", "PLA")
+        self.stl = self.p.root / "vertical/vertical.stl"
+
+    def test_status_names_the_model(self):
+        self.stl.write_bytes(b"A")
+        self.assertEqual(status(self.p).unsaved, [".printbench/project.json", "vertical"])
+        commit_turn(self.p, "one")
+        self.assertEqual(status(self.p).changed_models, ["vertical"])
+
+    def test_restore(self):
+        self.stl.write_bytes(b"A")
+        save_version(self.p, None, None)
+        self.stl.write_bytes(b"B")
+        (self.p.root / "vertical/extra.txt").write_text("x")
+        restore(self.p, "vertical", Version(1, 0, 0))
+        self.assertEqual(self.stl.read_bytes(), b"A")
+        self.assertFalse((self.p.root / "vertical/extra.txt").exists())
+
+    def test_discard_treats_in_as_any_folder(self):
+        (self.p.root / "in").mkdir()
+        (self.p.root / "in/a.txt").write_text("x")
+        discard(self.p)
+        self.assertFalse((self.p.root / "in").exists())
+
+    def test_restore_refuses_a_version_with_another_layout(self):
+        self.stl.write_bytes(b"A")
+        save_version(self.p, None, None)
+        self.p.meta.format = 2
+        self.p.save_meta()
+        commit_turn(self.p, "moved by hand")
+        with self.assertRaisesRegex(PrintbenchError, r"^Version 1\.0\.0 uses another project layout"):
+            restore(self.p, "vertical", Version(1, 0, 0))
+        self.assertEqual(self.stl.read_bytes(), b"A")

@@ -13,6 +13,10 @@ def _num(v) -> str:
     return f"{round(v, 2):.2f}".rstrip("0").rstrip(".")
 
 
+def render_readme(meta) -> str:
+    return f"# {meta.name}\n\n3D-printable models designed in FreeCAD.\n"
+
+
 def render_agents_md(meta) -> str:
     p = meta.printer
     x, y, z = (_num(d) for d in p.build_volume_mm)
@@ -30,10 +34,16 @@ def render_agents_md(meta) -> str:
 ## Materials
 {materials}
 
+## Folders
+- `in/`: the user's input (photos, sketches, `.3mf`, `.stl`, notes). Look here before you design. Only read it; never change, move or delete anything in it.
+- `src/<model>/`: the model's `.FCStd` and your other working files (scripts, notes).
+- `out/<model>/`: the model's exports (`.stl`, `.3mf`).
+- `README.md`: the project name and a few sentences on what the project is about. Replace the generic line once you know what the user wants. Add nothing else.
+
 ## Rules
-- Each model lives in its own folder. If it's unclear which model to work on, ask.
+- Each model has its own folder in `src/` and in `out/`. If it's unclear which model to work on, ask.
 - For a new model, first run `printbench model add "<name>" --filament <FILAMENT>`.
-- Only change files inside the current model's folder.
+- Only change `README.md` and files in the current model's `src/<model>/` and `out/<model>/`. Create no other folders in the project folder.
 - Use the `printbench-freecad` MCP tools. Finish every change by calling `export_model`.
 - Never run git commands; use `printbench` (`status`, `save-version`, `discard`, `restore`, `versions`).
 - If your tool does not run print-bench hooks automatically, run `printbench commit-turn` at the end of each turn.
