@@ -146,6 +146,7 @@ class PluginFileTests(unittest.TestCase):
         self.assertLess(text.find("If it is not the correct FreeCAD"), text.find("--freecad-app"))
         # `printbench reset` marks the default printer; the mark is not part of the name.
         self.assertIn("` (default)` is not part of the name", text)
+        self.assertIn("`Printer: <name>`", text)
         self.assertNotIn("does not change files", text)  # it changes the setup files
         self.assertIn("AskUserQuestion", _frontmatter(path)["allowed-tools"])
 
