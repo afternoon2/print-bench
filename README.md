@@ -60,6 +60,7 @@ out/<model>/ exported .stl and .3mf
 | Command | Does |
 |---|---|
 | `/print-bench:setup` | One-time setup: FreeCAD check, projects folder, printers |
+| `/print-bench:reset` | Remove printers, or reset the FreeCAD location or projects folder (asks first, deletes no files) |
 | `/print-bench:new <name>` | Create a project |
 | `/print-bench:list` | List all projects |
 | `/print-bench:status` | Latest version, work in progress, suggested next version |

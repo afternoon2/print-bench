@@ -101,7 +101,7 @@ class PluginFileTests(unittest.TestCase):
         files = sorted((REPO / "commands").glob("*.md"))
         self.assertEqual({f.stem for f in files},
                          {"setup", "new", "list", "status", "save-version",
-                          "discard", "restore", "versions", "slicer"})
+                          "discard", "restore", "versions", "slicer", "reset"})
         for f in files:
             self.assertTrue(_frontmatter(f).get("description"), f)
 
@@ -128,6 +128,20 @@ class PluginFileTests(unittest.TestCase):
         self.assertIn("Ignore each `Your list` line", text)
         self.assertIn("timeout", text)  # the folder dialog waits for the user
         self.assertIn("AskUserQuestion", _frontmatter(REPO / "commands" / "setup.md")["allowed-tools"])
+
+    def test_reset_command_flow(self):
+        path = REPO / "commands" / "reset.md"
+        text = path.read_text(encoding="utf-8")
+        # Show the setup, confirm, and only then change it.
+        steps = ["Run `printbench reset`", "Reset these settings?", "`printbench reset --printers",
+                 "printbench find-freecad", "/print-bench:setup"]
+        positions = [text.find(s) for s in steps]
+        self.assertNotIn(-1, positions, dict(zip(steps, positions)))
+        self.assertEqual(positions, sorted(positions))
+        self.assertLess(text.find("Reset these settings?"), text.find("printbench printer remove"))
+        for part in ("--freecad", "--projects-dir", "--freecad-app", "Other"):
+            self.assertIn(part, text)
+        self.assertIn("AskUserQuestion", _frontmatter(path)["allowed-tools"])
 
     def test_new_command_opens_session(self):
         text = (REPO / "commands" / "new.md").read_text(encoding="utf-8").split("---", 2)[2]
