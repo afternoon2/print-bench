@@ -20,6 +20,18 @@ Then run `/print-bench:setup` in Claude Code. It checks that FreeCAD is installe
 
 Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` folder (for FreeCAD 1.1 on macOS: `~/Library/Application Support/FreeCAD/v1-1/Mod`). Set `PRINTBENCH_FREECAD_MOD` to use another folder. After a FreeCAD upgrade, start the new FreeCAD once; the next Claude Code session installs the bridge in its folder (or run `/print-bench:setup` again).
 
+### Your own printer list
+Setup saves a printer that it does not know in your own list, `~/.config/printbench/catalog.json`, and offers it the next time. Plugin updates do not change this file. You can also change the list yourself:
+```
+printbench printer catalog add 'Voron' '2.4 350' --volume 350 350 340
+printbench printer catalog remove 'Voron' '2.4 350'
+```
+or edit the file (brand, model, then X, Y, Z in mm):
+```json
+{"Voron": {"2.4 350": [350, 350, 340]}}
+```
+A printer in your list wins over a built-in one with the same name. A change to the list does not change printers that you already added with setup.
+
 ## Daily flow
 1. `/print-bench:new My project` creates the project folder and git repo.
 2. `/print-bench:new` then opens a design session in that folder: in the Claude desktop app a new session, elsewhere a new terminal tab or window running `claude`. If it cannot, start a Claude Code session in that folder yourself (the project folder itself, without worktree isolation: automatic history does not run in a linked git worktree or on another branch, and `printbench status` warns about it) and ask for a design. Put photos, models or notes for the agent in `in/`. The agent saves a `.FCStd` and exports `.stl` and `.3mf` for each model; each turn is committed automatically on a hidden work-in-progress branch.

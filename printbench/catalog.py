@@ -5,7 +5,16 @@ at most 4 options plus "Other".
 
 The volume is the maker's published one. For a printer with two nozzles it is what one nozzle
 reaches, because a part in one material must fit that (H2D: 325 mm wide, not the total 350).
+
+The user's own printers are in catalog.json in the config folder, as brand -> model ->
+[X, Y, Z]. They have no series, and they win over a built-in printer with the same name.
 """
+import json
+import math
+from pathlib import Path
+
+from printbench.config import config_dir
+from printbench.errors import PrintbenchError
 
 CATALOG = {
     "Bambu Lab": {
@@ -100,15 +109,104 @@ CATALOG = {
 }
 
 
+def _clean(name: str) -> str:
+    return " ".join(name.split())
+
+
 def _norm(name: str) -> str:
-    return " ".join(name.split()).casefold()
+    return _clean(name).casefold()
+
+
+def _own_path() -> Path:
+    return config_dir() / "catalog.json"
+
+
+def _volume(value) -> tuple:
+    """Check one build volume. Whole numbers become int, so the file stays easy to read."""
+    if (not isinstance(value, (list, tuple)) or len(value) != 3
+            or any(isinstance(d, bool) or not isinstance(d, (int, float)) for d in value)
+            or any(not math.isfinite(d) or d <= 0 for d in value)):
+        raise PrintbenchError("Build volume needs 3 dimensions greater than 0")
+    return tuple(int(d) if d == int(d) else d for d in value)
+
+
+def load_own() -> dict:
+    """The user's own printers: brand -> model -> volume. Empty if there is no file."""
+    path = _own_path()
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise PrintbenchError(f"Cannot read your printer list {path}: {e}")
+    if not isinstance(data, dict):
+        raise PrintbenchError(f"Cannot read your printer list {path}: expected brands in {{}}")
+    own = {}
+    for brand, models in data.items():
+        if not brand.strip() or not isinstance(models, dict):
+            raise PrintbenchError(
+                f"Cannot read your printer list {path}: brand '{brand}' needs a name and models in {{}}")
+        own[brand] = {}
+        for model, volume in models.items():
+            if not model.strip():
+                raise PrintbenchError(
+                    f"Cannot read your printer list {path}: brand '{brand}' has a model without a name")
+            try:
+                own[brand][model] = _volume(volume)
+            except PrintbenchError as e:
+                raise PrintbenchError(
+                    f"Cannot read your printer list {path}: {brand} {model}: {e}")
+    return own
+
+
+def _save_own(own: dict) -> None:
+    path = _own_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(own, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _drop(own: dict, name: str) -> "str | None":
+    """Remove the printer called name from own. Return its stored name, None if it is not there."""
+    for brand, models in own.items():
+        for model in models:
+            if _norm(f"{brand} {model}") == _norm(name):
+                del models[model]
+                if not models:
+                    del own[brand]
+                return f"{brand} {model}"
+    return None
+
+
+def add_own(brand: str, model: str, volume) -> "tuple[str, bool]":
+    """Add a printer to the user's list, or replace it. Return its name and if it was there."""
+    brand, model = _clean(brand), _clean(model)
+    if not brand or not model:
+        raise PrintbenchError("Printer brand and model must not be empty")
+    volume = _volume(volume)
+    own = load_own()
+    replaced = _drop(own, f"{brand} {model}") is not None
+    brand = next((b for b in own if _norm(b) == _norm(brand)), brand)
+    own.setdefault(brand, {})[model] = volume
+    _save_own(own)
+    return f"{brand} {model}", replaced
+
+
+def remove_own(brand: str, model: str) -> str:
+    own = load_own()
+    removed = _drop(own, f"{brand} {model}")
+    if removed is None:
+        raise PrintbenchError(f"Not in your printer list: {_clean(f'{brand} {model}')}")
+    _save_own(own)
+    return removed
 
 
 def lookup(name: str) -> "tuple | None":
     """Build volume of "<Brand> <Model>", ignoring case and extra spaces; None if unknown."""
     key = _norm(name)
-    for brand, series in CATALOG.items():
-        for models in series.values():
+    built_in = {brand: {m: v for models in series.values() for m, v in models.items()}
+                for brand, series in CATALOG.items()}
+    for catalog in (load_own(), built_in):
+        for brand, models in catalog.items():
             for model, volume in models.items():
                 if _norm(f"{brand} {model}") == key:
                     return volume
