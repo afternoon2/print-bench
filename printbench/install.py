@@ -158,10 +158,17 @@ def _write_install(data: dict) -> None:
         json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def forget_mod_dir() -> None:
-    """Drop the cached Mod folder, so that mod_dir() asks FreeCAD again."""
-    data = _read_install()
-    if data.pop("mod_dir", None) is not None:
+def forget_freecad(previous: "str | None") -> None:
+    """Drop the cached Mod folder, so that mod_dir() asks FreeCAD again.
+
+    `previous` is the location that the config loses. lib/find-python.sh reads it as a last
+    resort: that FreeCAD can have the only Python that runs printbench.
+    """
+    before = _read_install()
+    data = {k: v for k, v in before.items() if k != "mod_dir"}
+    if previous:
+        data["previous_freecad_app"] = previous
+    if data != before:
         _write_install(data)
 
 

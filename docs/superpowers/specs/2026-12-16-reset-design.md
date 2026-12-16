@@ -35,6 +35,8 @@ prints the current printers, FreeCAD location and projects folder.
 - `--printers`: removes all printers and the default printer.
 - `--freecad`: `freecad_app` goes back to its default, and the cached `mod_dir` leaves `install.json`, so
   the next setup or sync asks FreeCAD again.
+  `install.json` keeps the old location as `previous_freecad_app`. `lib/find-python.sh` tries it last, because
+  that FreeCAD can have the only Python that runs `printbench`.
 - `--projects-dir`: goes back to `~/Documents/3D Prints`. `/print-bench:list` does not show projects in
   the old folder until the user selects that folder again.
 - It prints one line for each part, with the old value.

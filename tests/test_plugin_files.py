@@ -139,8 +139,14 @@ class PluginFileTests(unittest.TestCase):
         self.assertNotIn(-1, positions, dict(zip(steps, positions)))
         self.assertEqual(positions, sorted(positions))
         self.assertLess(text.find("Reset these settings?"), text.find("printbench printer remove"))
-        for part in ("--freecad", "--projects-dir", "--freecad-app", "Other"):
+        for part in ("--freecad", "--projects-dir", "Other"):
             self.assertIn(part, text)
+        # The path help is also for a wrong FreeCAD in a usual folder, which the check finds again.
+        self.assertIn("If it is not the correct FreeCAD", text)
+        self.assertLess(text.find("If it is not the correct FreeCAD"), text.find("--freecad-app"))
+        # `printbench reset` marks the default printer; the mark is not part of the name.
+        self.assertIn("` (default)` is not part of the name", text)
+        self.assertNotIn("does not change files", text)  # it changes the setup files
         self.assertIn("AskUserQuestion", _frontmatter(path)["allowed-tools"])
 
     def test_new_command_opens_session(self):

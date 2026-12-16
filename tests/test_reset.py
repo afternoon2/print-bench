@@ -1,12 +1,15 @@
 import json
 import os
+import shutil
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 from printbench.catalog import add_own
 from printbench.config import (DEFAULT_FREECAD_APP, DEFAULT_PROJECTS_DIR, Config, load_config,
                                save_config)
-from tests.helpers import TempEnv, make_printer, run_cli
+from tests.helpers import REPO, TempEnv, make_printer, run_cli
 
 
 class ResetTests(unittest.TestCase):
@@ -61,7 +64,39 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(cfg.freecad_app, DEFAULT_FREECAD_APP)
         self.assertEqual((cfg.projects_dir, len(cfg.printers)), (self.old_dir, 2))
         # FreeCAD is asked for its Mod folder again; the stub still finds the plugin.
-        self.assertEqual(json.loads(self.install.read_text()), {"plugin_root": "/plugin"})
+        self.assertEqual(json.loads(self.install.read_text()),
+                         {"plugin_root": "/plugin", "previous_freecad_app": "/Apps/FC.app"})
+        # A second reset keeps the last known location: it can be the launcher's only Python.
+        self.run_ok("reset", "--freecad")
+        self.assertEqual(json.loads(self.install.read_text())["previous_freecad_app"],
+                         "/Apps/FC.app")
+
+    def test_cli_still_starts_when_the_old_freecad_has_the_only_python(self):
+        repo = self.env.root / "repo"
+        for part in ("bin", "lib", "printbench", "freecad_addon"):
+            shutil.copytree(REPO / part, repo / part,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        # This machine can have FreeCAD in the default folder: the copy must not find it.
+        for f in (repo / "lib" / "find-python.sh", repo / "printbench" / "config.py"):
+            text = f.read_text(encoding="utf-8")
+            self.assertEqual(text.count(DEFAULT_FREECAD_APP), 1)
+            f.write_text(text.replace(DEFAULT_FREECAD_APP, "/nowhere/FreeCAD.app"),
+                         encoding="utf-8")
+        app = self.env.root / "My Apps" / "FreeCAD.app"
+        python = app / "Contents" / "Resources" / "bin" / "python"
+        old = self.env.root / "oldbin" / "python3"
+        for path, body in ((python, f'exec "{sys.executable}" "$@"'), (old, "exit 1")):
+            path.parent.mkdir(parents=True)
+            path.write_text(f"#!/bin/sh\n{body}\n")
+            path.chmod(0o755)
+        save_config(Config(freecad_app=str(app)))
+        env = {k: v for k, v in os.environ.items() if k != "PRINTBENCH_PYTHON"}
+        env["PATH"] = f"{old.parent}:/usr/bin:/bin"
+        for args in (["reset", "--freecad"], ["reset"], ["setup", "--freecad-app", str(app)]):
+            r = subprocess.run([str(repo / "bin" / "printbench"), *args], env=env,
+                               capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stderr), (0, ""), args)
+        self.assertEqual(load_config().freecad_app, str(app))
 
     def test_projects_dir(self):
         self.configure()
@@ -75,6 +110,12 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(cfg.projects_dir, DEFAULT_PROJECTS_DIR)
         self.assertEqual((cfg.freecad_app, len(cfg.printers)), ("/Apps/FC.app", 2))
         self.assertTrue(kept.exists())
+
+    def test_default_projects_dir_as_absolute_path_is_not_an_old_folder(self):
+        # The folder dialog saves an absolute path, also for the default folder.
+        save_config(Config(projects_dir=os.path.expanduser(DEFAULT_PROJECTS_DIR)))
+        self.assertEqual(self.run_ok("reset", "--projects-dir"),
+                         [f"Projects folder: {DEFAULT_PROJECTS_DIR}"])
 
     def test_parts_that_are_already_default(self):
         self.assertEqual(self.run_ok("reset", "--freecad", "--projects-dir"),
