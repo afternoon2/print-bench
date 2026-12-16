@@ -1,6 +1,6 @@
 # Versioning and releases (issue #7) — design
 
-Status: waiting for approval.
+Status: approved 2026-12-16.
 
 ## Why
 The version has been `0.1.0` since the start. Claude Code replaces an installed plugin only when its
