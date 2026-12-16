@@ -158,6 +158,13 @@ def _write_install(data: dict) -> None:
         json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def forget_mod_dir() -> None:
+    """Drop the cached Mod folder, so that mod_dir() asks FreeCAD again."""
+    data = _read_install()
+    if data.pop("mod_dir", None) is not None:
+        _write_install(data)
+
+
 def write_stub(plugin_root: Path) -> Path:
     _write_install({**_read_install(), "plugin_root": str(plugin_root)})
     bin_dir().mkdir(parents=True, exist_ok=True)

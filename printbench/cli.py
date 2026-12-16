@@ -13,6 +13,7 @@ from printbench.picker import PickerCancelled, PickerUnavailable, pick_folder
 from printbench.install import setup, sync
 from printbench.layout import source_dir
 from printbench.history import list_projects, list_versions, open_in_slicer
+from printbench.reset import describe, reset
 from printbench.project import add_model, create_project, find_project
 from printbench.terminal import TerminalUnavailable, manual_line, open_session, resolve
 from printbench.versions import Version
@@ -91,10 +92,13 @@ def _printer_remove(args) -> int:
     cfg = load_config()
     cfg.printer(args.name)  # raises if unknown
     cfg.printers = [p for p in cfg.printers if p.name != args.name]
-    if cfg.default_printer == args.name:
+    was_default = cfg.default_printer == args.name
+    if was_default:
         cfg.default_printer = cfg.printers[0].name if cfg.printers else None
     save_config(cfg)
     print(f"Removed printer {args.name}")
+    if was_default and cfg.default_printer:
+        print(f"The default printer is now {cfg.default_printer}")
     return 0
 
 
@@ -324,6 +328,13 @@ def _setup(args) -> int:
     return 0
 
 
+def _reset(args) -> int:
+    parts = dict(printers=args.printers, freecad=args.freecad, projects_dir=args.projects_dir)
+    for line in reset(**parts) if any(parts.values()) else describe():
+        print(line)
+    return 0
+
+
 def _find_freecad(args) -> int:
     found = find_freecad()
     if found is None:
@@ -384,6 +395,14 @@ def add_install_commands(subparsers) -> None:
     st.add_argument("--freecad-app")
     st.add_argument("--agent-command", help="the coding agent printbench open-session starts, e.g. claude; an empty value clears it")
     st.set_defaults(func=_setup)
+
+    rs = subparsers.add_parser(
+        "reset", help="undo parts of the setup; without options, show the current setup")
+    rs.add_argument("--printers", action="store_true", help="remove all printer profiles")
+    rs.add_argument("--freecad", action="store_true", help="forget the FreeCAD location")
+    rs.add_argument("--projects-dir", action="store_true",
+                    help="use the default projects folder again; keeps all files")
+    rs.set_defaults(func=_reset)
 
     ff = subparsers.add_parser("find-freecad", help="look for FreeCAD in the usual places")
     ff.set_defaults(func=_find_freecad)
