@@ -20,7 +20,12 @@ Then run `/print-bench:setup` in Claude Code. It checks that FreeCAD is installe
 
 Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` folder (for FreeCAD 1.1 on macOS: `~/Library/Application Support/FreeCAD/v1-1/Mod`). Set `PRINTBENCH_FREECAD_MOD` to use another folder. After a FreeCAD upgrade, start the new FreeCAD once; the next Claude Code session installs the bridge in its folder (or run `/print-bench:setup` again).
 
-To get a new version later, run `claude plugin update print-bench@print-bench` and restart Claude Code. The [releases](https://github.com/afternoon2/print-bench/releases) list what changed.
+To get a new version later, run these and restart Claude Code:
+```
+claude plugin marketplace update print-bench
+claude plugin update print-bench@print-bench
+```
+The [releases](https://github.com/afternoon2/print-bench/releases) list what changed.
 
 ### Your own printer list
 Setup saves a printer that it does not know in your own list, `~/.config/printbench/catalog.json`, and offers it when you add a printer, unless you already added it. Plugin updates do not change this file. You can also change the list yourself:
