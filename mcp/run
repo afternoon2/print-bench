@@ -1,0 +1,21 @@
+#!/bin/sh
+# MCP launcher: resolve our real location (following symlinks), pick Python, run the server.
+src="$0"
+while [ -h "$src" ]; do
+    dir=$(cd "$(dirname "$src")" && pwd)
+    target=$(readlink "$src")
+    case "$target" in
+        /*) src="$target" ;;
+        *) src="$dir/$target" ;;
+    esac
+done
+mcpdir=$(cd "$(dirname "$src")" && pwd)
+root=$(dirname "$mcpdir")
+
+. "$root/lib/find-python.sh"
+PY=$(find_python) || exit 1
+
+PYTHONPATH="$root/mcp"
+export PYTHONPATH
+# -P: never put the current folder on sys.path (a json.py there must not run).
+exec "$PY" -P -m freecad_mcp "$@"

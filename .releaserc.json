@@ -1,0 +1,13 @@
+{
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    ["@semantic-release/commit-analyzer", {
+      "preset": "conventionalcommits",
+      "releaseRules": [{"breaking": true, "release": "major"}, {"type": "revert", "release": "patch"}]
+    }],
+    ["@semantic-release/release-notes-generator", {"preset": "conventionalcommits"}],
+    ["@semantic-release/exec", {"prepareCmd": "python3 .github/release/stamp.py ${nextRelease.version}"}],
+    ["@semantic-release/github", {"successComment": false, "failComment": false, "failTitle": false, "labels": false, "releasedLabels": false}]
+  ]
+}

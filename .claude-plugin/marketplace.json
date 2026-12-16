@@ -1,0 +1,7 @@
+{
+  "name": "print-bench",
+  "owner": {"name": "afternoon2"},
+  "plugins": [
+    {"name": "print-bench", "source": {"source": "github", "repo": "afternoon2/print-bench", "ref": "release"}, "description": "Agent-driven 3D print design in FreeCAD with automatic git history and versions."}
+  ]
+}
