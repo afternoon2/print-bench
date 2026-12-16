@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from printbench import install
+from printbench import __version__, install
 from printbench.config import Config, save_config
 from printbench.install import bin_dir, install_addon, mod_dir, setup, sync, write_stub
 from tests.helpers import REPO, TempEnv
@@ -87,7 +87,7 @@ class InstallTest(unittest.TestCase):
         env = {**os.environ, "PRINTBENCH_PYTHON": __import__("sys").executable}
         r = subprocess.run([str(bin_dir() / "printbench"), "--version"],
                            env=env, capture_output=True, text=True)
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "0.1.0"))
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, __version__))
 
     def test_stub_missing_root(self):
         write_stub(self.env.root / "gone")
@@ -113,7 +113,7 @@ class InstallTest(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "PRINTBENCH_PYTHON"}
         r = subprocess.run([str(bin_dir() / "printbench"), "--version"],
                            env=env, capture_output=True, text=True)
-        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "0.1.0", ""))
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, __version__, ""))
         self.assertTrue(marker.exists(), "configured FreeCAD's python was not used")
         for name in ("install.json", "config.json"):
             text = (Path(os.environ["PRINTBENCH_CONFIG_DIR"]) / name).read_text(encoding="utf-8")
