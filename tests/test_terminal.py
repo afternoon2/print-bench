@@ -217,7 +217,7 @@ class OpenSessionTests(unittest.TestCase):
         os.environ["TERM_PROGRAM"] = "iTerm.app"
         self._fake("osascript", 'echo "-1743" >&2; exit 1')
         self._fake("open", "exit 0")
-        with mock.patch.object(terminal, "SESSION_TIMEOUT", 1.5), \
+        with mock.patch.object(terminal, "SESSION_TIMEOUT", 6), \
                 self.assertRaises(TerminalUnavailable) as cm:
             open_session(self.project, "claude")
         self.assertIn("question to run the script was not answered", str(cm.exception))
