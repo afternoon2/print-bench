@@ -8,6 +8,8 @@
 - The PR title is a conventional commit. Squash-merge the PR: its title becomes the commit on `main`,
   and the release workflow reads the next version from it. `fix:`, `perf:` and `revert:` give a patch,
   `feat:` a minor, `!` (`feat!:`) a major; other types release nothing.
+- A PR that fixes something is `fix:`, also for the plugin manifest, packaging or validation warnings.
+  Never write `chore: fix …`: it releases nothing, and installs do not get the fix.
 - A change to the text in `commands/` or `skills/` is `feat:` or `fix:`, never `docs:`: it changes what
   the plugin does, and installs get only released changes.
 
