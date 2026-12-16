@@ -5,14 +5,20 @@ from printbench.config import DEFAULT_FREECAD_APP, DEFAULT_PROJECTS_DIR, load_co
 from printbench.install import forget_freecad
 
 
+def _is_default_folder(projects_dir: str) -> bool:
+    # The folder dialog saves an absolute path, also for the default folder.
+    return os.path.expanduser(projects_dir) == os.path.expanduser(DEFAULT_PROJECTS_DIR)
+
+
 def describe() -> list:
-    """The current setup, one line for each part that reset() can change."""
+    """The current setup. Each printer has its own line, because a name can contain a comma."""
     cfg = load_config()
-    names = [f"{p.name} (default)" if p.name == cfg.default_printer else p.name
-             for p in cfg.printers]
-    return [f"Printers: {', '.join(names) or 'none'}",
+    printers = [f"Printer: {p.name}" + (" (default)" if p.name == cfg.default_printer else "")
+                for p in cfg.printers]
+    folder = DEFAULT_PROJECTS_DIR if _is_default_folder(cfg.projects_dir) else cfg.projects_dir
+    return [*(printers or ["Printers: none"]),
             f"FreeCAD location: {cfg.freecad_app}",
-            f"Projects folder: {cfg.projects_dir}"]
+            f"Projects folder: {folder}"]
 
 
 def reset(printers: bool = False, freecad: bool = False, projects_dir: bool = False) -> list:
@@ -31,7 +37,7 @@ def reset(printers: bool = False, freecad: bool = False, projects_dir: bool = Fa
         cfg.freecad_app = DEFAULT_FREECAD_APP
     if projects_dir:
         line = f"Projects folder: {DEFAULT_PROJECTS_DIR}"
-        if os.path.expanduser(cfg.projects_dir) != os.path.expanduser(DEFAULT_PROJECTS_DIR):
+        if not _is_default_folder(cfg.projects_dir):
             line += f" (was {cfg.projects_dir}). Your projects are still in the old folder."
         lines.append(line)
         cfg.projects_dir = DEFAULT_PROJECTS_DIR
