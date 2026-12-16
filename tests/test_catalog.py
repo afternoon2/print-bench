@@ -32,10 +32,14 @@ class CatalogTests(unittest.TestCase):
                 for model, volume in models.items():
                     self.assertEqual(lookup(f"{brand} {model}"), volume)
 
-    def test_two_nozzle_printers_use_the_one_nozzle_volume(self):
-        # Two nozzles together reach 350 mm (H2D) and 330 mm (H2C). One nozzle reaches 325 mm.
+    def test_two_nozzle_printer_uses_the_one_nozzle_volume(self):
+        # Two nozzles together reach 350 mm. One nozzle reaches 325 mm.
         self.assertEqual(lookup("Bambu Lab H2D"), (325, 320, 325))
-        self.assertEqual(lookup("Bambu Lab H2C"), (325, 320, 325))
+
+    def test_models_without_a_confirmed_volume_are_not_listed(self):
+        # H2C: 325x320x320 or 305x320x325, by nozzle. Neptune 3: the sources disagree.
+        for name in ("Bambu Lab H2C", "Elegoo Neptune 3"):
+            self.assertIsNone(lookup(name), name)
 
     def test_lookup(self):
         self.assertEqual(lookup("Prusa MK4S"), (250, 210, 220))
@@ -149,6 +153,15 @@ class OwnListTests(unittest.TestCase):
         self.ok("catalog", "remove", "Voron", "2.4 350")
         self.assertEqual(load_own(), {})
 
+    def test_remove_and_update_take_every_spelling(self):
+        twice = '{"Voron": {"0.2": [120, 120, 120], "Trident": [250, 250, 250]}, "voron": {"0.2 ": [1, 1, 1]}}'
+        self.write(twice)
+        self.ok("catalog", "remove", "Voron", "0.2")
+        self.assertEqual(load_own(), {"Voron": {"Trident": (250, 250, 250)}})
+        self.write(twice)
+        self.ok("catalog", "add", "Voron", "0.2", "--volume", "125", "125", "125")
+        self.assertEqual(load_own(), {"Voron": {"Trident": (250, 250, 250), "0.2": (125, 125, 125)}})
+
     def test_remove_unknown_fails(self):
         self.assertIn("Not in your printer list: Bambu Lab A1",
                       self.fails("catalog", "remove", "Bambu Lab", "A1"))
@@ -164,12 +177,23 @@ class OwnListTests(unittest.TestCase):
     def test_bad_file_gives_a_clear_error(self):
         for text in ("{", "[]", '{"Voron": [1, 2, 3]}', '{"Voron": {"0.2": [120, 120]}}',
                      '{"Voron": {"0.2": ["a", 1, 1]}}', '{"Voron": {"0.2": [true, 1, 1]}}',
-                     '{"Voron": {"0.2": 120}}', '{"": {"0.2": [1, 1, 1]}}'):
+                     '{"Voron": {"0.2": 120}}', '{"": {"0.2": [1, 1, 1]}}',
+                     '{"Voron": {"0.2": [1, 1, 1%s]}}' % ("0" * 400)):  # too large for a float
             with self.subTest(text=text):
                 self.write(text)
                 with self.assertRaises(PrintbenchError) as cm:
                     load_own()
                 self.assertIn(str(self.path), str(cm.exception))
+
+    def test_bad_file_does_not_block_built_in_printers(self):
+        self.write("{")
+        r = run_cli("printer", "add", "Bambu Lab A1", "--preset", "Bambu Lab A1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("warning: Cannot read your printer list", r.stderr)
+        self.assertEqual(load_config().printer("Bambu Lab A1").build_volume_mm, [256, 256, 256])
+        # A name that only the file can hold gives the file error, not "unknown preset".
+        self.assertIn("Cannot read your printer list",
+                      self.fails("add", "Voron 0.2", "--preset", "Voron 0.2"))
 
     def test_bad_file_is_not_overwritten(self):
         self.write("{")
