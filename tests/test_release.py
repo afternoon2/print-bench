@@ -168,5 +168,31 @@ class StampTests(unittest.TestCase):
         self.assert_refused("0.2.0")
 
 
+@unittest.skipUnless(RELEASE.is_dir(), "the release branch leaves out .github")
+class TitleTests(unittest.TestCase):
+    def check(self, title):
+        env = {k: v for k, v in os.environ.items() if k != "PR_TITLE"}
+        if title is not None:
+            env["PR_TITLE"] = title
+        return subprocess.run([sys.executable, str(RELEASE / "check_title.py")],
+                              env=env, capture_output=True, text=True)
+
+    def test_accepts_conventional_titles(self):
+        for title in ("feat: a", "fix(setup): a", "feat!: a", "feat(cli)!: a", "docs: a",
+                      "revert: feat: a", 'fix: $(exit 3) `exit 3` "x"', "fix: żółw"):
+            with self.subTest(title=title):
+                r = self.check(title)
+                self.assertEqual((r.returncode, r.stderr), (0, ""))
+
+    def test_rejects_titles_that_would_release_nothing(self):
+        for title in ("Add a logo", "Feat: a", "feat:a", "feat: ", "feature: a", "feat : a",
+                      "feat()!: a", "feat!(cli): a", " feat: a", 'Revert "feat: a"',
+                      "feat: a\nb", "", None):
+            with self.subTest(title=title):
+                r = self.check(title)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("feat: ", r.stderr)  # shows what a good title looks like
+
+
 if __name__ == "__main__":
     unittest.main()
