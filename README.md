@@ -68,3 +68,6 @@ The bridge only answers requests that carry the token in `~/.config/printbench/b
 ```
 python3 -m unittest discover -s tests -t . -v
 ```
+
+## License
+[MIT](LICENSE)
