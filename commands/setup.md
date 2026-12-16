@@ -17,13 +17,15 @@ Set up print-bench as a short guided flow. Obey these rules in every step:
    - Exit 1: show the error. Then ask for the folder as for exit 2.
    - Bash timeout: ask for the folder as for exit 2.
 3. **Current printers.** Run `printbench printer list`. If it lists no printers, go to step 4. If it lists printers, show them. Ask "Keep your printers?" with the options `Keep them (default)` and `Add another printer`. If the user keeps them, go to step 8.
-4. **Printer brand.** Run `printbench printer catalog`. It prints one line for each brand: `Brand: model, model, …`. Ask "Which printer brand?" with the brands as options. If the user selects "Other", their free text is a full printer name.
+4. **Printer brand and series.** Run `printbench printer catalog`. It prints one line for each series: `Brand / Series: model, model, …`.
+   - Ask "Which printer brand?" with the brands as options. If the user selects "Other", their free text is a full printer name. In that case, go to step 5 immediately.
+   - Then ask "Which <brand> series?" with the series of that brand as options. Put the models of each series in the description of its option. If the user selects "Other", their free text is the model.
 5. **Printer details.** Ask these questions in one AskUserQuestion call:
-   - "Which <brand> printer?": the options are the models of that brand. If the user gave the brand as free text, omit this question.
+   - "Which <brand> printer?": the options are the models of the series from step 4. If the user gave free text in step 4, omit this question.
    - "Which filaments do you print?" (multiSelect): `PLA (default)`, `PETG`, `ABS + ASA`, `TPU`. Say in the question that PA and PC go in "Other". If the user gives no answer, use PLA.
    - "Nozzle diameter?": `0.4 mm (default)`, `0.2 mm`, `0.6 mm`, `0.8 mm`.
    - "Does it print multi-material (AMS, MMU)?": `No (default)`, `Yes`.
-6. **Add the printer.** The printer name is `<Brand> <Model>`, or the free text. Write `ABS + ASA` as `ABS,ASA` in the command.
+6. **Add the printer.** The printer name is `<Brand> <Model>`. If the user gave a full printer name as free text, use that name. Write `ABS + ASA` as `ABS,ASA` in the command.
    - If the name is in the catalog (same words, any case), run `printbench printer add '<name>' --preset '<name>' --nozzle <N> --filaments <A,B>`.
    - If the name is not in the catalog, ask in plain text for the build volume (X Y Z in mm). Then run `printbench printer add '<name>' --volume X Y Z --nozzle <N> --filaments <A,B>`.
    - If the multi-material answer was Yes, add `--multi-material`.

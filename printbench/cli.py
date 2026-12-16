@@ -67,8 +67,9 @@ def _printer_list(args) -> int:
 
 
 def _printer_catalog(args) -> int:
-    for brand, models in CATALOG.items():
-        print(f"{brand}: {', '.join(models)}")
+    for brand, series in CATALOG.items():
+        for title, models in series.items():
+            print(f"{brand} / {title}: {', '.join(models)}")
     return 0
 
 
@@ -103,7 +104,7 @@ def add_printer_commands(subparsers) -> None:
     ls = sub.add_parser("list", help="list printer profiles")
     ls.set_defaults(func=_printer_list)
 
-    cat = sub.add_parser("catalog", help="list known printers (brand: models)")
+    cat = sub.add_parser("catalog", help="list known printers (brand / series: models)")
     cat.set_defaults(func=_printer_catalog)
 
     rm = sub.add_parser("remove", help="remove a printer profile")
