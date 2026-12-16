@@ -7,16 +7,23 @@ _pb_new_enough() {
 }
 
 find_python() {
-    _cfg="${PRINTBENCH_CONFIG_DIR:-$HOME/.config/printbench}/config.json"
+    _dir="${PRINTBENCH_CONFIG_DIR:-$HOME/.config/printbench}"
+    _cfg="$_dir/config.json"
     _app=""
     if [ -f "$_cfg" ]; then
         _app=$(sed -n 's/.*"freecad_app"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_cfg" | head -n 1)
+    fi
+    # 'printbench reset --freecad' keeps the old location here. It can have the only good Python.
+    _prev=""
+    if [ -f "$_dir/install.json" ]; then
+        _prev=$(sed -n 's/.*"previous_freecad_app"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_dir/install.json" | head -n 1)
     fi
     _py3=$(command -v python3 2>/dev/null || true)
     for _cand in "${PRINTBENCH_PYTHON:-}" \
                  "${_app:+$_app/Contents/Resources/bin/python}" \
                  /Applications/FreeCAD.app/Contents/Resources/bin/python \
-                 "$_py3"; do
+                 "$_py3" \
+                 "${_prev:+$_prev/Contents/Resources/bin/python}"; do
         [ -n "$_cand" ] || continue
         if _pb_new_enough "$_cand"; then
             echo "$_cand"
