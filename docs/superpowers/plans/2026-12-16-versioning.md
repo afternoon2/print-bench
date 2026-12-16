@@ -98,7 +98,7 @@ Behaviour: read the remote tip with `ls-remote` and fetch it. Build the tree fro
 - [ ] **Step 2:** `tests.yml` runs the suite on Python 3.11 for `pull_request` and `workflow_call`, so a Linux failure shows before the merge.
 - [ ] **Step 3:** `release.yml`: `push` to `main`; jobs `tests` (calls `tests.yml`), then `release` with `contents: write`, full history, concurrency group `release` that never cancels a running job.
 - [ ] **Step 4:** `.releaserc.json`: branch `main`; plugins commit-analyzer and release-notes-generator (`conventionalcommits`), exec (`prepareCmd` runs `stamp.py ${nextRelease.version}`), github (no comments, no labels).
-- [ ] **Step 5: Prove it** in a scratch clone with a local bare `origin`, tag `v0.1.0` and `release` at `c87f064`, and the github plugin left out: `docs:` gives no release; `feat:` gives `0.2.0` on the tag and in all three files on `release`; then `fix:` gives `0.2.1`; then `feat!:` gives `1.0.0`.
+- [ ] **Step 5: Prove it** in a scratch clone with a local bare `origin`, no tags, no `release` branch, and the github plugin left out: the first run gives `1.0.0` on the tag and in all three files on `release`; then `docs:` gives no release, `fix:` gives `1.0.1`, `feat:` gives `1.1.0`, and `feat!:` gives `2.0.0`.
 - [ ] **Step 6:** Commit `ci: release with semantic-release`.
 
 ### Task 5: Docs
@@ -113,5 +113,4 @@ Behaviour: read the remote tip with `ls-remote` and fetch it. Build the tree fro
 
 - [ ] Open the PR with the title `feat: automatic versions and releases`; CI is green.
 - [ ] Owner changes the GitHub merge settings.
-- [ ] Tag `c87f064` as `v0.1.0`, create `release` from it, push both.
-- [ ] Owner merges; check tag `v0.2.0`, the GitHub Release, `plugin.json` on `release`, and `claude plugin update`.
+- [ ] Owner merges; check tag `v1.0.0`, the GitHub Release, `plugin.json` on `release`, and `claude plugin update`.

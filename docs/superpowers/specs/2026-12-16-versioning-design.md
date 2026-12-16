@@ -45,9 +45,11 @@ same version twice changes nothing.
   releases and tells other agent tools to clone `release`.
 
 ## Starting point
-Before the PR is merged, tag `c87f064` as `v0.1.0` and create `release` from it. Installs then keep
-working until the first release, and that release is `0.2.0` instead of `1.0.0`. #8, #9 and #10 ship in
-it, but its notes leave them out because their titles have no type.
+The first release is `1.0.0`: semantic-release starts there when the repo has no version tag, so nobody
+makes a tag by hand. The first run also creates the `release` branch. Installs and updates fail from the
+merge until that run is done (a few minutes); copies that are already installed keep working.
+Its notes list the conventional commits of the whole history; #8, #9 and #10 ship in it but are left
+out of the notes, because their titles have no type.
 
 ## GitHub settings (by the repo owner, before the merge)
 - Squash merge, default message: "Pull request title".
@@ -57,4 +59,3 @@ it, but its notes leave them out because their titles have no type.
 - The bridge addon's `VERSION`, which only tells setup when to reinstall the bridge.
 - The versions of print projects (`/print-bench:save-version`).
 - A `CHANGELOG.md`, prereleases, and publishing to npm or PyPI.
-- Special rules below `1.0.0`: the first `!` gives `1.0.0`.
