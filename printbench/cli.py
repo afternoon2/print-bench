@@ -3,7 +3,7 @@ import json
 import sys
 
 from printbench import __version__
-from printbench.catalog import CATALOG, lookup
+from printbench.catalog import CATALOG, add_own, load_own, lookup, remove_own
 from printbench.config import FILAMENTS, Printer, load_config, save_config
 from pathlib import Path
 
@@ -67,8 +67,23 @@ def _printer_list(args) -> int:
 
 
 def _printer_catalog(args) -> int:
-    for brand, models in CATALOG.items():
-        print(f"{brand}: {', '.join(models)}")
+    for brand, models in load_own().items():
+        for model in models:
+            print(f"Your list: {brand} {model}")
+    for brand, series in CATALOG.items():
+        for title, models in series.items():
+            print(f"{brand} / {title}: {', '.join(models)}")
+    return 0
+
+
+def _catalog_add(args) -> int:
+    name, replaced = add_own(args.brand, args.model, args.volume)
+    print(f"{'Updated' if replaced else 'Added'} {name} {'in' if replaced else 'to'} your printer list")
+    return 0
+
+
+def _catalog_remove(args) -> int:
+    print(f"Removed {remove_own(args.brand, args.model)} from your printer list")
     return 0
 
 
@@ -103,8 +118,20 @@ def add_printer_commands(subparsers) -> None:
     ls = sub.add_parser("list", help="list printer profiles")
     ls.set_defaults(func=_printer_list)
 
-    cat = sub.add_parser("catalog", help="list known printers (brand: models)")
+    cat = sub.add_parser("catalog", help="list known printers, or change your own printer list")
     cat.set_defaults(func=_printer_catalog)
+    cat_sub = cat.add_subparsers(dest="catalog_command")
+
+    cat_add = cat_sub.add_parser("add", help="add a printer to your list, or update it")
+    cat_add.add_argument("brand")
+    cat_add.add_argument("model")
+    cat_add.add_argument("--volume", nargs=3, type=float, metavar=("X", "Y", "Z"), required=True)
+    cat_add.set_defaults(func=_catalog_add)
+
+    cat_rm = cat_sub.add_parser("remove", help="remove a printer from your list")
+    cat_rm.add_argument("brand")
+    cat_rm.add_argument("model")
+    cat_rm.set_defaults(func=_catalog_remove)
 
     rm = sub.add_parser("remove", help="remove a printer profile")
     rm.add_argument("name")

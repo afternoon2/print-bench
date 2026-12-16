@@ -17,18 +17,23 @@ Set up print-bench as a short guided flow. Obey these rules in every step:
    - Exit 1: show the error. Then ask for the folder as for exit 2.
    - Bash timeout: ask for the folder as for exit 2.
 3. **Current printers.** Run `printbench printer list`. If it lists no printers, go to step 4. If it lists printers, show them. Ask "Keep your printers?" with the options `Keep them (default)` and `Add another printer`. If the user keeps them, go to step 8.
-4. **Printer brand.** Run `printbench printer catalog`. It prints one line for each brand: `Brand: model, model, …`. Ask "Which printer brand?" with the brands as options. If the user selects "Other", their free text is a full printer name.
+4. **Printer brand and series.** Run `printbench printer catalog`. It prints one line for each series: `Brand / Series: model, model, …`. If the user has a local printer list, the command first prints one line for each printer in it: `Your list: <full printer name>`. If the command fails, show the error. Ask the user to correct the file that the error names. Then run the command again.
+   - Ignore each `Your list` line for a printer that the user already added. These are the printers from step 3 and from step 6. Two names are the same if they have the same words, in any case.
+   - If other `Your list` lines remain, ask "Use a printer from your list?" first. The options are the first three names that remain, then `Choose another printer`. If more than three names remain, show all of them before the question. Say in the question that the user can type one of them in "Other". If the user selects or types a name, that name is the full printer name. In that case, go to step 5 immediately.
+   - Ask "Which printer brand?" with the brands as options. If the user selects "Other", their free text is a full printer name. In that case, go to step 5 immediately.
+   - Then ask "Which <brand> series?" with the series of that brand as options. Put the models of each series in the description of its option. If the user selects "Other", their free text is the model.
 5. **Printer details.** Ask these questions in one AskUserQuestion call:
-   - "Which <brand> printer?": the options are the models of that brand. If the user gave the brand as free text, omit this question.
+   - "Which <brand> printer?": the options are the models of the series from step 4. If step 4 gave a full printer name or a model, omit this question.
    - "Which filaments do you print?" (multiSelect): `PLA (default)`, `PETG`, `ABS + ASA`, `TPU`. Say in the question that PA and PC go in "Other". If the user gives no answer, use PLA.
    - "Nozzle diameter?": `0.4 mm (default)`, `0.2 mm`, `0.6 mm`, `0.8 mm`.
    - "Does it print multi-material (AMS, MMU)?": `No (default)`, `Yes`.
-6. **Add the printer.** The printer name is `<Brand> <Model>`, or the free text. Write `ABS + ASA` as `ABS,ASA` in the command.
+6. **Add the printer.** The printer name is `<Brand> <Model>`. If step 4 gave a full printer name, use that name. Write `ABS + ASA` as `ABS,ASA` in the command.
    - If the name is in the catalog (same words, any case), run `printbench printer add '<name>' --preset '<name>' --nozzle <N> --filaments <A,B>`.
    - If the name is not in the catalog, ask in plain text for the build volume (X Y Z in mm). Then run `printbench printer add '<name>' --volume X Y Z --nozzle <N> --filaments <A,B>`.
-   - If the multi-material answer was Yes, add `--multi-material`.
-   - Add `--default` only if step 3 listed no printers, and only to the first printer that you add.
+   - If the multi-material answer was Yes, add `--multi-material` to the `printbench printer add` command.
+   - Add `--default` to the `printbench printer add` command only if step 3 listed no printers, and only for the first printer that you add.
    - If the command fails, show the error. Ask the user how to continue.
+   - If the command succeeds and the name was not in the catalog, save the printer in the user's local list. Run `printbench printer catalog add '<brand>' '<model>' --volume X Y Z`. Do not add other options to this command. The brand is the name of the maker. The model is the remaining part of the name. If the name does not contain a maker, do not run this command.
 7. **More printers.** Ask "Add another printer?" with the options `No (default)` and `Yes`. If the answer is Yes, go to step 4.
 8. **Finish.** Select the options from this list. Then run `printbench setup` one time with them.
    - `--projects-dir '<folder>'`: omit this option if the user cancelled the dialog in step 2.

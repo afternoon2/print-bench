@@ -16,9 +16,21 @@ Agent-driven 3D print design in FreeCAD, with automatic git history and versions
 claude plugin marketplace add afternoon2/print-bench
 claude plugin install print-bench@print-bench
 ```
-Then run `/print-bench:setup` in Claude Code. It checks that FreeCAD is installed, opens a folder dialog for the projects folder, and lets you pick your printer from a list (brand, then model) or type one that is not listed. **Restart FreeCAD after setup** so it loads the bridge addon.
+Then run `/print-bench:setup` in Claude Code. It checks that FreeCAD is installed, opens a folder dialog for the projects folder, and lets you pick your printer from a list (brand, series, then model) or type one that is not listed. **Restart FreeCAD after setup** so it loads the bridge addon.
 
 Setup asks FreeCAD for its user folder and installs the bridge in its `Mod` folder (for FreeCAD 1.1 on macOS: `~/Library/Application Support/FreeCAD/v1-1/Mod`). Set `PRINTBENCH_FREECAD_MOD` to use another folder. After a FreeCAD upgrade, start the new FreeCAD once; the next Claude Code session installs the bridge in its folder (or run `/print-bench:setup` again).
+
+### Your own printer list
+Setup saves a printer that it does not know in your own list, `~/.config/printbench/catalog.json`, and offers it when you add a printer, unless you already added it. Plugin updates do not change this file. You can also change the list yourself:
+```
+printbench printer catalog add 'Voron' '2.4 350' --volume 350 350 340
+printbench printer catalog remove 'Voron' '2.4 350'
+```
+or edit the file (brand, model, then X, Y, Z in mm):
+```json
+{"Voron": {"2.4 350": [350, 350, 340]}}
+```
+A printer in your list wins over a built-in one with the same name. A change to the list does not change printers that you already added with setup.
 
 ## Daily flow
 1. `/print-bench:new My project` creates the project folder and git repo.

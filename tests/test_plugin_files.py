@@ -102,6 +102,17 @@ class PluginFileTests(unittest.TestCase):
         # Re-running setup keeps what exists: printers are listed before any are added.
         self.assertLess(text.find("printbench printer list"), text.find("printbench printer catalog"))
         self.assertGreater(text.find("printbench printer list"), -1)
+        # The user's own printers come before the brand question. New ones are saved after add.
+        self.assertGreater(text.find("Your list:"), -1)
+        self.assertLess(text.find("Your list:"), text.find("Which printer brand?"))
+        self.assertLess(text.find("printbench printer add"), text.find("printbench printer catalog add"))
+        # catalog add takes no printer options, so they are all given before it.
+        for option in ("`--multi-material` to the `printbench printer add` command",
+                       "`--default` to the `printbench printer add` command"):
+            self.assertIn(option, text)
+            self.assertLess(text.find(option), text.find("printbench printer catalog add"))
+        # Setup saves new printers in both lists. It must not offer the ones already added.
+        self.assertIn("Ignore each `Your list` line", text)
         self.assertIn("timeout", text)  # the folder dialog waits for the user
         self.assertIn("AskUserQuestion", _frontmatter(REPO / "commands" / "setup.md")["allowed-tools"])
 
