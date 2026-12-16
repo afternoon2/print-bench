@@ -96,13 +96,21 @@ def load_config() -> Config:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise PrintbenchError(f"Cannot read config {path}: {e}")
+    if not isinstance(data, dict):
+        raise PrintbenchError(f"Cannot read config {path}: it is not a JSON object")
+    try:
+        printers = [Printer.from_dict(p) for p in data.get("printers", [])]
+    except KeyError as e:
+        raise PrintbenchError(f"Cannot read config {path}: a printer has no {e}")
+    except (AttributeError, TypeError, ValueError) as e:
+        raise PrintbenchError(f"Cannot read config {path}: the printers are not valid ({e})")
     agent = data.get("agent_command")
     return Config(
         projects_dir=data.get("projects_dir", DEFAULT_PROJECTS_DIR),
         freecad_app=data.get("freecad_app", DEFAULT_FREECAD_APP),
         default_printer=data.get("default_printer"),
         agent_command=agent if isinstance(agent, str) else None,
-        printers=[Printer.from_dict(p) for p in data.get("printers", [])],
+        printers=printers,
     )
 
 

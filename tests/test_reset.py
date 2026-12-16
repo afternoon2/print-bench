@@ -35,7 +35,8 @@ class ResetTests(unittest.TestCase):
     def test_no_options_shows_and_changes_nothing(self):
         self.configure()
         before = self.config.read_bytes(), self.install.read_bytes()
-        self.assertEqual(self.run_ok("reset"), ["Printers: A (default), B",
+        self.assertEqual(self.run_ok("reset"), ["Printer: A (default)",
+                                                "Printer: B",
                                                 "FreeCAD location: /Apps/FC.app",
                                                 f"Projects folder: {self.old_dir}"])
         self.assertEqual((self.config.read_bytes(), self.install.read_bytes()), before)
@@ -45,6 +46,18 @@ class ResetTests(unittest.TestCase):
         self.assertIn("Printers: none", lines)
         self.assertIn(f"Projects folder: {DEFAULT_PROJECTS_DIR}", lines)
         self.assertFalse(self.config.exists())
+
+    def test_each_printer_has_its_own_line(self):
+        # A name can contain a comma; /print-bench:reset counts the printers by line.
+        save_config(Config(default_printer="Voron 2.4, garage",
+                           printers=[make_printer(name="Voron 2.4, garage")]))
+        self.assertEqual([l for l in self.run_ok("reset") if l.startswith("Printer")],
+                         ["Printer: Voron 2.4, garage (default)"])
+
+    def test_shows_the_default_projects_dir_in_its_short_form(self):
+        # The folder dialog saves an absolute path, also for the default folder.
+        save_config(Config(projects_dir=os.path.expanduser(DEFAULT_PROJECTS_DIR)))
+        self.assertIn(f"Projects folder: {DEFAULT_PROJECTS_DIR}", self.run_ok("reset"))
 
     def test_printers(self):
         self.configure()
@@ -71,7 +84,20 @@ class ResetTests(unittest.TestCase):
         self.assertEqual(json.loads(self.install.read_text())["previous_freecad_app"],
                          "/Apps/FC.app")
 
-    def test_cli_still_starts_when_the_old_freecad_has_the_only_python(self):
+    def fake_freecad(self, folder):
+        """A FreeCAD.app in `folder` whose Python runs printbench."""
+        app = self.env.root / folder / "FreeCAD.app"
+        self.script(app / "Contents" / "Resources" / "bin" / "python",
+                    f'exec "{sys.executable}" "$@"')
+        return str(app)
+
+    def script(self, path, body):
+        path.parent.mkdir(parents=True)
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+
+    def run_without_other_python(self, *commands):
+        """Run each command with a launcher that finds Python only in a configured FreeCAD."""
         repo = self.env.root / "repo"
         for part in ("bin", "lib", "printbench", "freecad_addon"):
             shutil.copytree(REPO / part, repo / part,
@@ -82,21 +108,37 @@ class ResetTests(unittest.TestCase):
             self.assertEqual(text.count(DEFAULT_FREECAD_APP), 1)
             f.write_text(text.replace(DEFAULT_FREECAD_APP, "/nowhere/FreeCAD.app"),
                          encoding="utf-8")
-        app = self.env.root / "My Apps" / "FreeCAD.app"
-        python = app / "Contents" / "Resources" / "bin" / "python"
         old = self.env.root / "oldbin" / "python3"
-        for path, body in ((python, f'exec "{sys.executable}" "$@"'), (old, "exit 1")):
-            path.parent.mkdir(parents=True)
-            path.write_text(f"#!/bin/sh\n{body}\n")
-            path.chmod(0o755)
-        save_config(Config(freecad_app=str(app)))
+        self.script(old, "exit 1")
         env = {k: v for k, v in os.environ.items() if k != "PRINTBENCH_PYTHON"}
         env["PATH"] = f"{old.parent}:/usr/bin:/bin"
-        for args in (["reset", "--freecad"], ["reset"], ["setup", "--freecad-app", str(app)]):
+        for args in commands:
             r = subprocess.run([str(repo / "bin" / "printbench"), *args], env=env,
                                capture_output=True, text=True)
             self.assertEqual((r.returncode, r.stderr), (0, ""), args)
-        self.assertEqual(load_config().freecad_app, str(app))
+
+    def test_cli_still_starts_when_the_old_freecad_has_the_only_python(self):
+        app = self.fake_freecad("My Apps")
+        save_config(Config(freecad_app=app))
+        self.run_without_other_python(["reset", "--freecad"], ["reset"],
+                                      ["setup", "--freecad-app", app])
+        self.assertEqual(load_config().freecad_app, app)
+
+    def test_cli_still_starts_after_a_reset_of_a_wrong_path(self):
+        app = self.fake_freecad("My Apps")
+        save_config(Config(freecad_app=app))
+        self.run_without_other_python(["reset", "--freecad"],
+                                      ["setup", "--freecad-app", "/typo/FreeCAD.app"],
+                                      ["reset", "--freecad"],
+                                      ["setup", "--freecad-app", app])
+        self.assertEqual(load_config().freecad_app, app)
+
+    def test_freecad_with_a_good_python_replaces_the_saved_one(self):
+        new = self.fake_freecad("New")
+        save_config(Config(freecad_app=new))
+        self.install.write_text(json.dumps({"previous_freecad_app": "/Apps/FC.app"}))
+        self.run_ok("reset", "--freecad")
+        self.assertEqual(json.loads(self.install.read_text())["previous_freecad_app"], new)
 
     def test_projects_dir(self):
         self.configure()

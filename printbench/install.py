@@ -158,15 +158,28 @@ def _write_install(data: dict) -> None:
         json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def _has_good_python(app: str) -> bool:
+    """True if lib/find-python.sh would accept this FreeCAD's Python."""
+    check = "import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)"
+    try:
+        r = subprocess.run([f"{app}/Contents/Resources/bin/python", "-c", check],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=_ASK_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
 def forget_freecad(previous: "str | None") -> None:
     """Drop the cached Mod folder, so that mod_dir() asks FreeCAD again.
 
     `previous` is the location that the config loses. lib/find-python.sh reads it as a last
-    resort: that FreeCAD can have the only Python that runs printbench.
+    resort: that FreeCAD can have the only Python that runs printbench. For the same reason,
+    a location without a good Python (a wrong path, for example) does not replace a saved one.
     """
     before = _read_install()
     data = {k: v for k, v in before.items() if k != "mod_dir"}
-    if previous:
+    if previous and ("previous_freecad_app" not in data or _has_good_python(previous)):
         data["previous_freecad_app"] = previous
     if data != before:
         _write_install(data)

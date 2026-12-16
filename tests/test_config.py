@@ -45,6 +45,19 @@ class ConfigTests(unittest.TestCase):
             save_config(cfg)
             self.assertEqual(load_config(), cfg)
 
+    def test_valid_json_with_wrong_content_is_a_config_error(self):
+        with TempEnv() as env:
+            path = env.root / "config" / "config.json"
+            path.parent.mkdir()
+            for text in ('[]', '{"printers": null}', '{"printers": ["A"]}',
+                         '{"printers": [{"name": "A"}]}',
+                         '{"printers": [{"name": "A", "build_volume_mm": 5}]}'):
+                path.write_text(text)
+                with self.subTest(text), self.assertRaises(PrintbenchError) as caught:
+                    load_config()
+                with self.subTest(text):
+                    self.assertIn(f"Cannot read config {path}", str(caught.exception))
+
     def test_printer_lookup(self):
         a, b = make_printer(name="A"), make_printer(name="B")
         cfg = Config("~/x", "/f", "B", [a, b])
