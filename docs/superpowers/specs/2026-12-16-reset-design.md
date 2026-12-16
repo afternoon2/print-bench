@@ -29,7 +29,8 @@ Today setup can only add a printer. It also keeps using the saved FreeCAD as lon
 
 ## Design
 
-CLI: `printbench reset [--printers] [--freecad] [--projects-dir]`, at least one option.
+CLI: `printbench reset [--printers] [--freecad] [--projects-dir]`. Without options it changes nothing and
+prints the current printers, FreeCAD location and projects folder.
 
 - `--printers`: removes all printers and the default printer.
 - `--freecad`: `freecad_app` goes back to its default, and the cached `mod_dir` leaves `install.json`, so
@@ -43,8 +44,6 @@ when it removes the default one.
 
 `commands/reset.md`: show the current printers and settings, ask what to reset, ask which printers, confirm,
 run the commands, then tell the user to run `/print-bench:setup`.
-
-To show the current settings, `printbench reset` needs a read-only form: `printbench reset --show`.
 
 ## Left to the builder
 
