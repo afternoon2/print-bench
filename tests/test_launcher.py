@@ -4,6 +4,7 @@ import subprocess
 import sys
 import unittest
 
+from printbench import __version__
 from tests.helpers import REPO, TempEnv, run_cli
 
 _DEFAULT_APP = "/Applications/FreeCAD.app"
@@ -19,7 +20,7 @@ exit 2
 
 class LauncherTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(run_cli("--version").stdout.strip(), "0.1.0")
+        self.assertEqual(run_cli("--version").stdout.strip(), __version__)
 
     def test_printer_add_list(self):
         with TempEnv():
@@ -52,14 +53,14 @@ class LauncherTests(unittest.TestCase):
             import subprocess, sys
             r = subprocess.run([str(link), "--version"], capture_output=True, text=True,
                                env={**os.environ, "PRINTBENCH_PYTHON": sys.executable})
-            self.assertEqual(r.stdout.strip(), "0.1.0", r.stderr)
+            self.assertEqual(r.stdout.strip(), __version__, r.stderr)
 
     def test_modules_in_cwd_are_not_imported(self):
         with TempEnv() as env:
             (env.root / "json.py").write_text("raise SystemExit('cwd json.py was imported')\n")
             (env.root / "argparse.py").write_text("raise SystemExit('cwd argparse.py was imported')\n")
             r = run_cli("--version", cwd=env.root)
-            self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "0.1.0", ""))
+            self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, __version__, ""))
 
 
 class FindPythonTests(unittest.TestCase):
@@ -141,7 +142,7 @@ class FindPythonTests(unittest.TestCase):
         env = {**os.environ, "PRINTBENCH_PYTHON": self.fake(self.root / "old-python", False)}
         r = subprocess.run([str(REPO / "bin" / "printbench"), "--version"],
                            env=env, capture_output=True, text=True)
-        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "0.1.0", ""))
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, __version__, ""))
         r = subprocess.run([str(REPO / "mcp" / "run")], env=env, capture_output=True, text=True,
                            input='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n')
         self.assertEqual(r.returncode, 0, r.stderr)

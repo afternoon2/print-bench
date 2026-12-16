@@ -5,6 +5,7 @@ import subprocess
 import sys
 import unittest
 
+from printbench import __version__
 from tests.helpers import REPO
 
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}"
@@ -46,6 +47,18 @@ class PluginFileTests(unittest.TestCase):
         _load("hooks/hooks.json")
         self.assertEqual(plugin["name"], "print-bench")
         self.assertEqual(market["plugins"][0]["name"], "print-bench")
+
+    def test_versions_agree(self):
+        # 0.0.0 on main; the release workflow stamps the real version on the release branch.
+        mcp = (REPO / "mcp" / "freecad_mcp" / "__init__.py").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r'^__version__ = "(.*)"$', mcp, re.M), [__version__])
+        self.assertEqual(_load(".claude-plugin/plugin.json")["version"], __version__)
+
+    def test_marketplace_installs_the_release_branch(self):
+        entry = _load(".claude-plugin/marketplace.json")["plugins"][0]
+        self.assertEqual(entry["source"], {"source": "github", "repo": "afternoon2/print-bench",
+                                           "ref": "release"})
+        self.assertNotIn("version", entry)  # plugin.json holds it
 
     def test_hook_events_and_paths(self):
         hooks = _load("hooks/hooks.json")["hooks"]
