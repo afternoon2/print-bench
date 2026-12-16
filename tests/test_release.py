@@ -194,5 +194,23 @@ class TitleTests(unittest.TestCase):
                 self.assertIn("feat: ", r.stderr)  # shows what a good title looks like
 
 
+@unittest.skipUnless(RELEASE.is_dir(), "the release branch leaves out .github")
+class WorkflowTests(unittest.TestCase):
+    def test_actions_are_pinned_by_sha(self):
+        uses = [u for f in (REPO / ".github" / "workflows").glob("*.yml")
+                for u in re.findall(r"uses:\s*(\S+)", f.read_text(encoding="utf-8"))]
+        self.assertTrue(uses)
+        for u in uses:
+            self.assertRegex(u, r"^(\./.+|[^@]+@[0-9a-f]{40})$")
+
+    def test_release_packages_are_exact(self):
+        wanted = json.loads((RELEASE / "package.json").read_text(encoding="utf-8"))
+        lock = json.loads((RELEASE / "package-lock.json").read_text(encoding="utf-8"))
+        self.assertIn("semantic-release", wanted["devDependencies"])
+        for name, version in wanted["devDependencies"].items():
+            self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+$", name)
+            self.assertEqual(lock["packages"][f"node_modules/{name}"]["version"], version)
+
+
 if __name__ == "__main__":
     unittest.main()
