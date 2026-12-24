@@ -62,6 +62,27 @@ class RPCClientTests(unittest.TestCase):
         client = FreeCADRPCClient(port=port, timeout=5, token=TOKEN)
         self.assertEqual(client.close_document("/p/a/a.FCStd"), {"ok": True, "closed": True})
 
+    def test_check_printability_roundtrip(self):
+        class Checks:
+            def check_printability(self, fcstd, limits, timeout):
+                return {"ok": True, "report": {
+                    "file": fcstd, "limits": limits, "timeout": timeout}}
+        server, port = start_server(Checks())
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+        client = FreeCADRPCClient(port=port, timeout=5, token=TOKEN)
+        self.assertEqual(client.check_printability("/p/a.FCStd", {"nozzle_mm": 0.4})["report"],
+                         {"file": "/p/a.FCStd", "limits": {"nozzle_mm": 0.4}, "timeout": 5})
+
+    def test_check_printability_with_an_old_addon_says_restart(self):
+        server, port = start_server()  # its handlers have no check_printability
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+        client = FreeCADRPCClient(port=port, timeout=5, token=TOKEN)
+        with self.assertRaises(FreeCADConnectionError) as ctx:
+            client.check_printability("/p/a.FCStd", {})
+        self.assertIn("Restart FreeCAD", str(ctx.exception))
+
     def test_connection_refused_raises_connection_error(self):
         # Port 1 is not listening.
         client = FreeCADRPCClient(port=1, timeout=2, token=TOKEN)

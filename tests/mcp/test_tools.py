@@ -39,6 +39,11 @@ class FakeClient:
             return self._overrides["export_model"]
         return {"ok": True, "files": [fcstd, stl, threemf]}
 
+    def check_printability(self, fcstd, limits):
+        self.calls.append(("check_printability", fcstd, limits))
+        return self._overrides.get(
+            "check_printability", {"ok": True, "report": {"status": "pass", "parts": []}})
+
     def close_document(self, fcstd):
         self.calls.append(("close_document", fcstd))
         return self._overrides.get("close_document", {"ok": True, "closed": True})
@@ -77,7 +82,7 @@ class ToolRegistrationTests(unittest.TestCase):
         self.assertEqual(
             names, {"run_python", "get_screenshot", "get_scene",
                     "run_headless", "connection_status",
-                    "export_model", "close_model"})
+                    "export_model", "close_model", "check_printability"})
 
 
 class RunPythonToolTests(unittest.TestCase):
@@ -302,6 +307,86 @@ class CloseModelToolTests(ModelToolTestCase):
                       {"folder": "lid", "project_dir": str(self.project)})
         self.assertIn("No model folder 'lid'", self.text(result))
         self.assertEqual(self.client.calls, [])
+
+
+class CheckPrintabilityToolTests(ModelToolTestCase):
+    PRINTER = {"name": "Test MK4", "build_volume_mm": [250, 210, 220], "nozzle_mm": 0.4,
+               "filaments": ["PLA", "TPU"]}
+
+    def set_meta(self, filament="PLA", printer=PRINTER, project=None):
+        path = (project or self.project) / ".printbench" / "project.json"
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        meta["models"] = [{"name": "Hook", "folder": "wall-hook", "filament": filament}]
+        meta["printer"] = printer
+        path.write_text(json.dumps(meta), encoding="utf-8")
+
+    def check(self, client=None, project=None):
+        server = build(client) if client else self.server
+        return call(server, "check_printability",
+                    {"folder": "wall-hook", "project_dir": str(project or self.project)})
+
+    def limits(self):
+        self.check()
+        return self.client.calls[-1][2]
+
+    def test_sends_the_document_and_the_limits(self):
+        self.set_meta()
+        result = self.check()
+        self.assertEqual(self.client.calls, [("check_printability", self.paths()[0], {
+            "build_volume_mm": [250, 210, 220], "nozzle_mm": 0.4, "min_wall_mm": 0.8})])
+        self.assertEqual(json.loads(self.text(result)), {"status": "pass", "parts": []})
+
+    def test_writes_nothing_to_the_project(self):
+        self.set_meta()
+        before = sorted(self.project.rglob("*"))
+        self.check()
+        self.assertEqual(sorted(self.project.rglob("*")), before)
+
+    def test_legacy_project(self):
+        old = self.root / "old"
+        make_project(old, format=1)
+        self.set_meta(project=old)
+        self.check(project=old)
+        self.assertEqual(self.client.calls[0][1],
+                         str(old / "wall-hook" / "wall-hook") + ".FCStd")
+
+    def test_tpu_wall_agrees_with_agents_md(self):
+        from printbench.agents_md import _MATERIALS
+        self.set_meta("TPU")
+        wall = self.limits()["min_wall_mm"]
+        self.assertEqual(wall, 1.2)
+        self.assertIn(f"walls at least {wall} mm", _MATERIALS["TPU"])
+        self.assertEqual([f for f, text in _MATERIALS.items() if "walls at least" in text],
+                         ["TPU"])
+
+    def test_tpu_wall_with_a_wide_nozzle(self):
+        self.set_meta("TPU", dict(self.PRINTER, nozzle_mm=0.8))
+        self.assertEqual(self.limits()["min_wall_mm"], 1.6)
+
+    def test_nozzle_defaults_to_0_4(self):
+        self.set_meta(printer={"name": "X", "build_volume_mm": [1, 2, 3]})
+        self.assertEqual(self.limits()["nozzle_mm"], 0.4)
+
+    def test_unusable_printer_is_error_without_rpc(self):
+        for printer in (None, {}, {"build_volume_mm": [1, 2]},
+                        {"build_volume_mm": [1, "2", 3]},
+                        {"build_volume_mm": [1, 2, 3], "nozzle_mm": 0}):
+            self.set_meta(printer=printer)
+            self.assertIn("printer", self.text(self.check()), printer)
+        self.assertEqual(self.client.calls, [])
+
+    def test_unknown_folder_is_error_without_rpc(self):
+        result = call(self.server, "check_printability",
+                      {"folder": "lid", "project_dir": str(self.project)})
+        self.assertIn("No model folder 'lid'", self.text(result))
+        self.assertEqual(self.client.calls, [])
+
+    def test_bridge_failure_is_reported(self):
+        self.set_meta()
+        text = self.text(self.check(
+            FakeClient(check_printability={"ok": False, "error": "no visible solids"})))
+        self.assertIn("Check failed", text)
+        self.assertIn("no visible solids", text)
 
 
 if __name__ == "__main__":
