@@ -9,6 +9,7 @@ from .rpc_client import FreeCADConnectionError
 
 _VIEWS = ["iso", "front", "rear", "top", "bottom", "left", "right"]
 _FOLDER_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_MIN_WALL_MM = {"TPU": 1.2}  # the same rule as the materials in printbench/agents_md.py
 _META = os.path.join(".printbench", "project.json")
 
 
@@ -20,11 +21,9 @@ class _InvalidModel(Exception):
     pass
 
 
-def _model_files(args):
-    """Return the absolute (.FCStd, .stl, .3mf) paths of a model.
+def _load_model(args):
+    """Return the project folder and the project.json data of a model's project.
 
-    Projects with "format" 2 keep them in src/<folder>/ and out/<folder>/, older ones
-    together in <folder>/ (the same rule as printbench/layout.py).
     Raises _InvalidModel if the project or the folder is not valid.
     """
     folder = args.get("folder")
@@ -43,7 +42,7 @@ def _model_files(args):
     try:
         with open(meta_path, encoding="utf-8") as fh:
             meta = json.load(fh)
-        legacy = meta.get("format", 1) < 2
+        meta.get("format", 1) < 2  # must be a number
         folders = [m.get("folder") for m in meta.get("models", []) if isinstance(m, dict)]
     except (OSError, ValueError, AttributeError, TypeError) as exc:
         raise _InvalidModel(f"Cannot read {meta_path}: {exc}") from exc
@@ -51,9 +50,46 @@ def _model_files(args):
         known = ", ".join(f for f in folders if isinstance(f, str)) or "none"
         raise _InvalidModel(
             f"No model folder {folder!r} in project {project_dir}. Models: {known}.")
+    return project_dir, meta
+
+
+def _model_files(args):
+    """Return the absolute (.FCStd, .stl, .3mf) paths of a model.
+
+    Projects with "format" 2 keep them in src/<folder>/ and out/<folder>/, older ones
+    together in <folder>/ (the same rule as printbench/layout.py).
+    Raises _InvalidModel if the project or the folder is not valid.
+    """
+    project_dir, meta = _load_model(args)
+    folder, legacy = args["folder"], meta.get("format", 1) < 2
     src, out = (os.path.join(project_dir, *([] if legacy else [top]), folder, folder)
                 for top in ("src", "out"))
     return src + ".FCStd", out + ".stl", out + ".3mf"
+
+
+def _is_size(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and 0 < value < float("inf"))
+
+
+def _print_limits(args):
+    """Return the limits of the project's printer for a model, in mm.
+
+    Raises _InvalidModel if the project, the folder or the printer is not valid.
+    """
+    project_dir, meta = _load_model(args)
+    printer = meta.get("printer")
+    printer = printer if isinstance(printer, dict) else {}
+    volume, nozzle = printer.get("build_volume_mm"), printer.get("nozzle_mm", 0.4)
+    if (not isinstance(volume, list) or len(volume) != 3
+            or not all(_is_size(v) for v in [*volume, nozzle])):
+        raise _InvalidModel(
+            f"The printer in {os.path.join(project_dir, _META)} has no valid build volume "
+            "and nozzle.")
+    filament = next(m.get("filament") for m in meta["models"]
+                    if isinstance(m, dict) and m.get("folder") == args["folder"])
+    return {"build_volume_mm": volume, "nozzle_mm": nozzle,
+            "min_wall_mm": max(2 * nozzle, _MIN_WALL_MM.get(filament, 0))}
 
 
 _MODEL_SCHEMA = {
@@ -192,6 +228,31 @@ def register_tools(server, client, run_headless=_headless.run_headless):
         "or a new, unsaved document.",
         _MODEL_SCHEMA,
         export_model,
+    )
+
+    # -- check_printability -----------------------------------------------
+    def check_printability(args):
+        try:
+            fcstd, limits = _model_files(args)[0], _print_limits(args)
+        except _InvalidModel as exc:
+            return _text(f"Error: {exc}")
+        result = client.check_printability(fcstd, limits)
+        if not result.get("ok"):
+            return _text("Check failed: " + (result.get("error") or "unknown error"))
+        return _text(json.dumps(result["report"], indent=2, ensure_ascii=False))
+
+    server.register_tool(
+        "check_printability",
+        "Check that a model of the current print-bench project will print well. Call it "
+        "before export_model. Checks each visible part as modelled, with Z up: build "
+        "volume, watertight mesh, walls thinner than the minimum wall, features below the "
+        "nozzle width, and overhangs steeper than 45 degrees. Returns JSON with "
+        "pass, warn or fail for each check, with values and positions in mm. Thickness is "
+        "measured at sample points, so very small spots can be missed. Saves and "
+        "exports nothing. The active FreeCAD document must be this model's document or a "
+        "new, unsaved document.",
+        _MODEL_SCHEMA,
+        check_printability,
     )
 
     # -- close_model ------------------------------------------------------

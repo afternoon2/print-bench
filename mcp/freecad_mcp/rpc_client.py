@@ -93,5 +93,15 @@ class FreeCADRPCClient:
     def export_model(self, fcstd, stl, threemf):
         return self._call("export_model", fcstd, stl, threemf)
 
+    def check_printability(self, fcstd, limits):
+        try:
+            return self._call("check_printability", fcstd, limits)
+        except xmlrpc.client.Fault as exc:
+            if "is not supported" not in exc.faultString:
+                raise
+            raise FreeCADConnectionError(
+                "FreeCAD runs an older print-bench bridge without check_printability. "
+                "Restart FreeCAD so it loads the new one.") from exc
+
     def close_document(self, fcstd):
         return self._call("close_document", fcstd)

@@ -5,6 +5,7 @@ import os
 import queue
 import tempfile
 import threading
+import time
 import traceback
 
 import FreeCAD
@@ -18,6 +19,9 @@ from printbench_auth import load_or_create_token, make_server
 from printbench_core import PythonRunner, capture, result_timeout, wait_for
 from printbench_export_logic import (
     choose_document, document_for_file, is_reference, select_export_objects)
+from printbench_printability_logic import (
+    MAX_SAMPLES, build_report, overhang_regions, pick_samples, point_in_facet,
+    sample_budget, thickness)
 
 _VIEW_METHODS = {
     "iso": "viewIsometric", "front": "viewFront", "rear": "viewRear",
@@ -65,6 +69,40 @@ def _describe(obj):
             obj.TypeId, getattr(getattr(obj, "Proxy", None), "Type", None)),
         "containers": containers,
     }
+
+
+def _exported_mesh(obj):
+    """Return the mesh that export_model writes for obj."""
+    import Mesh
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "part.stl")
+        Mesh.export([obj], path)
+        return Mesh.Mesh(path)
+
+
+def _measure(obj, max_samples, min_wall, deadline):
+    """Measure one part for build_report. Stops sampling at `deadline` (time.monotonic)."""
+    mesh = _exported_mesh(obj)
+    box = mesh.BoundBox
+    facets = [(f.Points, tuple(f.Normal), f.Area) for f in mesh.Facets]
+    watertight = bool(mesh.isSolid() and not mesh.hasNonManifolds())
+    samples, thin = 0, []
+    # Without a closed surface there is no inside to measure.
+    for index, u, v in (pick_samples([f[2] for f in facets], max_samples) if watertight else []):
+        if time.monotonic() > deadline:
+            break
+        points, normal, _ = facets[index]
+        point = point_in_facet(points, u, v)
+        # Not nearestFacetOnRay: it also looks backwards and finds the start facet.
+        hits = mesh.foraminate(point, tuple(-c for c in normal))
+        wall = thickness(point, normal, [(hit, facets[i][1]) for i, hit in hits.items()])
+        samples += 1
+        if wall is not None and wall < min_wall:
+            thin.append((wall, point))
+    return {"name": obj.Name, "label": obj.Label,
+            "size_mm": [box.XLength, box.YLength, box.ZLength],
+            "watertight": watertight, "samples": samples, "thin": thin,
+            "overhangs": overhang_regions(facets, box.ZMin)}
 
 
 class _Handlers:
@@ -151,8 +189,9 @@ class _Handlers:
             }
         return self._invoker.invoke(_do)
 
-    # The two RPCs below need a real FreeCAD and are not covered by unit tests;
-    # every decision lives in printbench_export_logic.py, which is.
+    # The three RPCs below need a real FreeCAD and are not covered by unit tests;
+    # every decision lives in printbench_export_logic.py and
+    # printbench_printability_logic.py, which are.
     def export_model(self, fcstd, stl, threemf):
         def _do():
             import Mesh
@@ -178,6 +217,31 @@ class _Handlers:
             Mesh.export(objs, stl)
             Mesh.export(objs, threemf)
             return {"ok": True, "files": [fcstd, stl, threemf]}
+        try:
+            return self._invoker.invoke(_do)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def check_printability(self, fcstd, limits):
+        def _do():
+            deadline = time.monotonic() + sample_budget(result_timeout())
+            docs = [(name, d.FileName or "")
+                    for name, d in FreeCAD.listDocuments().items()]
+            active = FreeCAD.ActiveDocument
+            doc = FreeCAD.getDocument(choose_document(
+                docs, active.Name if active else None, fcstd,
+                target_exists=os.path.exists(fcstd)))
+            doc.recompute()
+            chosen = select_export_objects([_describe(o) for o in doc.Objects])
+            if not chosen:
+                return {"ok": False, "error": "There are no visible solids to check."}
+            parts = []
+            for i, name in enumerate(chosen):
+                now = time.monotonic()
+                share = max(deadline - now, 0) / (len(chosen) - i)
+                parts.append(_measure(doc.getObject(name), MAX_SAMPLES // len(chosen),
+                                      limits["min_wall_mm"], now + share))
+            return {"ok": True, "report": build_report(limits, parts)}
         try:
             return self._invoker.invoke(_do)
         except Exception as exc:
