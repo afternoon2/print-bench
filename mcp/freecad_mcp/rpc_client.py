@@ -95,7 +95,7 @@ class FreeCADRPCClient:
 
     def check_printability(self, fcstd, limits):
         try:
-            return self._call("check_printability", fcstd, limits)
+            return self._call("check_printability", fcstd, limits, self.timeout)
         except xmlrpc.client.Fault as exc:
             if "is not supported" not in exc.faultString:
                 raise

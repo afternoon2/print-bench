@@ -1,8 +1,10 @@
+import math
 import unittest
 
 import tests.mcp  # noqa: F401  (puts freecad_addon on sys.path)
 from printbench_printability_logic import (
-    build_report, overhang_regions, pick_samples, point_in_facet, sample_budget, thickness)
+    MIN_SAMPLES, build_report, overhang_regions, pick_samples, point_in_facet, sample_budget,
+    samples_per_part, thickness, thin_wall)
 
 LIMITS = {"build_volume_mm": [250, 210, 220], "nozzle_mm": 0.4,
           "min_wall_mm": 0.8, "max_overhang_deg": 45}
@@ -27,6 +29,19 @@ class SamplingTests(unittest.TestCase):
     def test_budget_is_20_s_but_ends_before_a_short_timeout(self):
         self.assertEqual(sample_budget(65), 20)
         self.assertEqual(sample_budget(10), 5)
+
+    def test_budget_after_a_slow_recompute(self):
+        self.assertEqual(sample_budget(65, spent=21), 20)
+        self.assertEqual(sample_budget(65, spent=45), 10)
+        self.assertEqual(sample_budget(65, spent=70), 0)
+
+    def test_many_parts_still_get_enough_samples_to_pass(self):
+        self.assertEqual(samples_per_part(1), 2000)
+        self.assertEqual(samples_per_part(4), 500)
+        for parts in (11, 5000):
+            count = samples_per_part(parts)
+            self.assertEqual(count, MIN_SAMPLES)
+            self.assertEqual(checks(samples=count)["thin_walls"]["status"], "pass")
 
     def test_count_and_same_result_on_every_run(self):
         areas = [1.0, 5.0, 2.0]
@@ -61,8 +76,8 @@ class ThicknessTests(unittest.TestCase):
     P, N = (0, 0, 0), (0, 0, 1)  # the material is below the point
 
     def test_nearest_surface_inside_the_part(self):
-        hits = [((0, 0, 0), (0, 0, 1)), ((0, 0, -5), (0, 0, -1)), ((0, 0, -2), (0, 0, -1)),
-                ((0, 0, 1), (0, 0, -1))]
+        hits = [((0, 0, 0), (0, 0, 1)), ((0, 0, -5), (0, 0, -1)), ((0, 0, -3), (0, 0, 1)),
+                ((0, 0, -2), (0, 0, -1)), ((0, 0, 1), (0, 0, -1))]
         self.assertAlmostEqual(thickness(self.P, self.N, hits), 2)
 
     def test_no_opposite_surface(self):
@@ -75,8 +90,81 @@ class ThicknessTests(unittest.TestCase):
             thickness(self.P, self.N, [((0, 0, -2), (0.7071, 0, -0.7071))]))
 
     def test_a_wall_behind_a_slanted_surface_does_not_count(self):
-        hits = [((0, 0, -1), (0.7071, 0, -0.7071)), ((0, 0, -9), (0, 0, -1))]
+        hits = [((0, 0, -1), (0.7071, 0, -0.7071)), ((0, 0, -8), (0, 0, 1)),
+                ((0, 0, -9), (0, 0, -1))]
         self.assertIsNone(thickness(self.P, self.N, hits))
+
+    def test_a_ray_through_an_edge_is_one_crossing(self):
+        hits = [((0, 0, -2), (0, 0, -1)), ((0, 0, -2), (0.1, 0, -0.995))]
+        self.assertAlmostEqual(thickness(self.P, self.N, hits), 2)
+
+    def test_overlapping_solids_are_measured_as_one(self):
+        # One solid from 0 to -5, another from -4.7 to -9.7.
+        first = [((0, 0, 0), (0, 0, 1)), ((0, 0, -5), (0, 0, -1))]
+        second = [((0, 0, -4.7), (0, 0, 1)), ((0, 0, -9.7), (0, 0, -1))]
+        self.assertAlmostEqual(thickness(self.P, self.N, first + second), 9.7)
+        # The surfaces inside the other solid are not the outside of the part.
+        self.assertIsNone(thickness((0, 0, -4.7), self.N, first + second))
+        self.assertIsNone(thickness((0, 0, -5), (0, 0, -1), first + second))
+
+
+def convex(planes):
+    """Return cast() for the convex solid of the (outward normal, offset) planes."""
+    units = []
+    for normal, offset in planes:
+        size = math.hypot(*normal)
+        units.append(([c / size for c in normal], offset / size))
+
+    def dot(a, b):
+        return sum(x * y for x, y in zip(a, b))
+
+    def cast(point, direction):
+        hits = []
+        for normal, offset in units:
+            speed = dot(normal, direction)
+            if abs(speed) < 1e-12:
+                continue
+            t = (offset - dot(normal, point)) / speed
+            hit = [p + t * d for p, d in zip(point, direction)]
+            if all(dot(n, hit) <= o + 1e-9 for n, o in units):
+                hits.append((hit, normal))
+        return hits
+    return cast
+
+
+class ThinWallTests(unittest.TestCase):
+    DOWN = (0, 0, -1)
+
+    def wedge(self, degrees, length):
+        """A ramp on z = 0 that would end in a sharp edge at x = 0, cut off at x = -length."""
+        slope = math.tan(math.radians(degrees))
+        return convex([((0, 0, -1), 0), ((slope, 0, 1), 0), ((1, 0, 0), -length),
+                       ((-1, 0, 0), 50), ((0, 1, 0), 10), ((0, -1, 0), 10)])
+
+    def test_flat_wall(self):
+        wall = convex([((0, 0, 1), 0.5), ((0, 0, -1), 0), ((1, 0, 0), 9), ((-1, 0, 0), 9),
+                       ((0, 1, 0), 9), ((0, -1, 0), 9)])
+        self.assertAlmostEqual(thin_wall((1, 2, 0), self.DOWN, 0.8, wall), 0.5)
+        self.assertIsNone(thin_wall((1, 2, 0), self.DOWN, 0.5, wall))
+
+    def test_the_sharp_edge_of_a_ramp_is_no_thin_wall(self):
+        for degrees in (3, 10, 25):
+            cast = self.wedge(degrees, 0)
+            for height in (0.01, 0.1, 0.3, 0.7):
+                x = -height / math.tan(math.radians(degrees))
+                self.assertIsNone(thin_wall((x, 1, 0), self.DOWN, 0.8, cast), (degrees, height))
+
+    def test_a_tapered_rib_with_a_blunt_end_is_a_thin_wall(self):
+        cut = 0.3 / math.tan(math.radians(4))  # 0.3 mm thick at its end
+        found = thin_wall((-cut - 0.5, 1, 0), self.DOWN, 0.8, self.wedge(4, cut))
+        self.assertAlmostEqual(found, 0.3 + 0.5 * math.tan(math.radians(4)))
+
+    def test_a_coarse_round_pin_is_a_thin_wall(self):
+        # 7 sides, so no two of them are parallel.
+        sides = [((math.cos(a), 0, math.sin(a)), 0.15)
+                 for a in (math.radians(-90 + i * 360 / 7) for i in range(7))]
+        pin = convex(sides + [((0, 1, 0), 9), ((0, -1, 0), 9)])
+        self.assertIsNotNone(thin_wall((0.02, 0, -0.15), self.DOWN, 0.8, pin))
 
 
 class OverhangTests(unittest.TestCase):

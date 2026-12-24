@@ -20,8 +20,8 @@ from printbench_core import PythonRunner, capture, result_timeout, wait_for
 from printbench_export_logic import (
     choose_document, document_for_file, is_reference, select_export_objects)
 from printbench_printability_logic import (
-    MAX_SAMPLES, build_report, overhang_regions, pick_samples, point_in_facet,
-    sample_budget, thickness)
+    build_report, overhang_regions, pick_samples, point_in_facet, sample_budget,
+    samples_per_part, thin_wall)
 
 _VIEW_METHODS = {
     "iso": "viewIsometric", "front": "viewFront", "rear": "viewRear",
@@ -80,29 +80,38 @@ def _exported_mesh(obj):
         return Mesh.Mesh(path)
 
 
-def _measure(obj, max_samples, min_wall, deadline):
-    """Measure one part for build_report. Stops sampling at `deadline` (time.monotonic)."""
+def _measure(obj):
+    """Measure one part for build_report, without the samples. Returns (part, mesh, facets)."""
     mesh = _exported_mesh(obj)
     box = mesh.BoundBox
     facets = [(f.Points, tuple(f.Normal), f.Area) for f in mesh.Facets]
-    watertight = bool(mesh.isSolid() and not mesh.hasNonManifolds())
-    samples, thin = 0, []
-    # Without a closed surface there is no inside to measure.
-    for index, u, v in (pick_samples([f[2] for f in facets], max_samples) if watertight else []):
+    part = {"name": obj.Name, "label": obj.Label,
+            "size_mm": [box.XLength, box.YLength, box.ZLength],
+            "watertight": bool(mesh.isSolid() and not mesh.hasNonManifolds()),
+            "samples": 0, "thin": [],
+            "overhangs": overhang_regions(facets, box.ZMin)}
+    return part, mesh, facets
+
+
+def _sample(part, mesh, facets, count, min_wall, deadline):
+    """Add the thickness samples to a part. Stops at `deadline` (time.monotonic)."""
+    if not part["watertight"]:
+        return  # Without a closed surface there is no inside to measure.
+
+    def cast(point, direction):
+        # Not nearestFacetOnRay: it also looks backwards and finds the start facet.
+        hits = mesh.foraminate(tuple(point), tuple(direction))
+        return [(hit, facets[i][1]) for i, hit in hits.items()]
+
+    for index, u, v in pick_samples([f[2] for f in facets], count):
         if time.monotonic() > deadline:
             break
         points, normal, _ = facets[index]
         point = point_in_facet(points, u, v)
-        # Not nearestFacetOnRay: it also looks backwards and finds the start facet.
-        hits = mesh.foraminate(point, tuple(-c for c in normal))
-        wall = thickness(point, normal, [(hit, facets[i][1]) for i, hit in hits.items()])
-        samples += 1
-        if wall is not None and wall < min_wall:
-            thin.append((wall, point))
-    return {"name": obj.Name, "label": obj.Label,
-            "size_mm": [box.XLength, box.YLength, box.ZLength],
-            "watertight": watertight, "samples": samples, "thin": thin,
-            "overhangs": overhang_regions(facets, box.ZMin)}
+        wall = thin_wall(point, normal, min_wall, cast)
+        part["samples"] += 1
+        if wall is not None:
+            part["thin"].append((wall, point))
 
 
 class _Handlers:
@@ -222,9 +231,11 @@ class _Handlers:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-    def check_printability(self, fcstd, limits):
+    def check_printability(self, fcstd, limits, timeout):
+        """`timeout` is how long the client waits, in seconds."""
+        started = time.monotonic()
+
         def _do():
-            deadline = time.monotonic() + sample_budget(result_timeout())
             docs = [(name, d.FileName or "")
                     for name, d in FreeCAD.listDocuments().items()]
             active = FreeCAD.ActiveDocument
@@ -235,13 +246,16 @@ class _Handlers:
             chosen = select_export_objects([_describe(o) for o in doc.Objects])
             if not chosen:
                 return {"ok": False, "error": "There are no visible solids to check."}
-            parts = []
-            for i, name in enumerate(chosen):
+            measured = [_measure(doc.getObject(name)) for name in chosen]
+            # The time for samples starts here: a slow recompute or export must not use it up.
+            now = time.monotonic()
+            deadline = now + sample_budget(min(timeout, result_timeout()), now - started)
+            for i, (part, mesh, facets) in enumerate(measured):
                 now = time.monotonic()
-                share = max(deadline - now, 0) / (len(chosen) - i)
-                parts.append(_measure(doc.getObject(name), MAX_SAMPLES // len(chosen),
-                                      limits["min_wall_mm"], now + share))
-            return {"ok": True, "report": build_report(limits, parts)}
+                share = max(deadline - now, 0) / (len(measured) - i)
+                _sample(part, mesh, facets, samples_per_part(len(measured)),
+                        limits["min_wall_mm"], now + share)
+            return {"ok": True, "report": build_report(limits, [m[0] for m in measured])}
         try:
             return self._invoker.invoke(_do)
         except Exception as exc:

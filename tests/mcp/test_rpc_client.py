@@ -64,14 +64,15 @@ class RPCClientTests(unittest.TestCase):
 
     def test_check_printability_roundtrip(self):
         class Checks:
-            def check_printability(self, fcstd, limits):
-                return {"ok": True, "report": {"file": fcstd, "limits": limits}}
+            def check_printability(self, fcstd, limits, timeout):
+                return {"ok": True, "report": {
+                    "file": fcstd, "limits": limits, "timeout": timeout}}
         server, port = start_server(Checks())
         self.addCleanup(server.shutdown)
         self.addCleanup(server.server_close)
         client = FreeCADRPCClient(port=port, timeout=5, token=TOKEN)
         self.assertEqual(client.check_printability("/p/a.FCStd", {"nozzle_mm": 0.4})["report"],
-                         {"file": "/p/a.FCStd", "limits": {"nozzle_mm": 0.4}})
+                         {"file": "/p/a.FCStd", "limits": {"nozzle_mm": 0.4}, "timeout": 5})
 
     def test_check_printability_with_an_old_addon_says_restart(self):
         server, port = start_server()  # its handlers have no check_printability

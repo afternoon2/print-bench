@@ -10,7 +10,7 @@ import itertools
 import math
 import random
 
-MAX_SAMPLES = 2000        # for the whole model
+MAX_SAMPLES = 2000        # for the whole model, unless it has more than 10 parts
 MIN_SAMPLES = 200         # fewer for a part: its thickness checks cannot pass
 MAX_SECONDS = 20.0        # FreeCAD's window is blocked while it samples
 MAX_OVERHANG_DEG = 45
@@ -27,9 +27,15 @@ _PLACE_DISTANCE = 5.0     # samples closer than this are one place in the report
 _RANK = {"pass": 0, "warn": 1, "fail": 2}
 
 
-def sample_budget(timeout):
-    """Seconds to spend on samples when the caller waits `timeout` seconds for the result."""
-    return min(MAX_SECONDS, timeout / 2)
+def sample_budget(timeout, spent=0.0):
+    """Seconds to spend on samples when the caller waits `timeout` seconds for the result
+    and `spent` of them are gone."""
+    return min(MAX_SECONDS, max(timeout - spent, 0) / 2)
+
+
+def samples_per_part(parts):
+    """The samples for each of `parts` parts: never too few for its checks to pass."""
+    return max(MAX_SAMPLES // parts, MIN_SAMPLES)
 
 
 def pick_samples(areas, count):
@@ -67,23 +73,88 @@ def _dot(a, b):
     return sum(x * y for x, y in zip(a, b))
 
 
+def _way_out(point, direction, hits, gap=0.0):
+    """Follow the ray from `point` along `direction` until it leaves the material.
+
+    `hits` are the (point, facet normal) pairs where the whole line meets the mesh; those
+    behind `point` or within `gap` of it do not count. Returns (depth, distance, normals):
+    how many solids the ray starts in, how far it goes, and the facet normals where it
+    leaves. Solids can overlap, so the first surface is not always the way out.
+    """
+    ahead = []
+    for hit, normal in hits:
+        distance = _dot([h - p for h, p in zip(hit, point)], direction)
+        facing = _dot(normal, direction)
+        if distance > gap and facing:
+            ahead.append((distance, 1 if facing > 0 else -1, normal))
+    ahead.sort(key=lambda h: h[0])
+    crossings = []  # [distance, {side: normals}]
+    for distance, side, normal in ahead:
+        # A ray through an edge meets two facets at the same distance: one crossing.
+        if not crossings or distance - crossings[-1][0] > _START_GAP:
+            crossings.append([distance, {}])
+        crossings[-1][1].setdefault(side, []).append(normal)
+    # The line ends outside every solid, so the crossings tell where it starts.
+    start = depth = sum(sum(sides) for _, sides in crossings)
+    for distance, sides in crossings:
+        depth -= sum(sides)
+        if depth <= 0 and 1 in sides:
+            return start, distance, sides[1]
+    return start, 0.0, []
+
+
+def _wall(point, normal, hits):
+    """Return (thickness, normal of the other side) below `point`, or None if not a wall."""
+    depth, distance, normals = _way_out(point, [-c for c in normal], hits, _START_GAP)
+    if depth != 1:  # deeper: the point is inside another solid, not on the outside
+        return None
+    limit = -math.cos(math.radians(_OPPOSITE_DEG))
+    other = min(normals, key=lambda n: _dot(n, normal), default=None)
+    if other is None or _dot(other, normal) > limit:
+        return None
+    return distance, other
+
+
 def thickness(point, normal, hits):
     """Return the thickness of the wall below `point`, or None if that is not a wall.
 
     `normal` points out of the part. `hits` are the (point, facet normal) pairs where the
     line through `point` along `normal` meets the mesh, in both directions.
     """
-    inside = [(-_dot([h - p for h, p in zip(hit, point)], normal), facet_normal)
-              for hit, facet_normal in hits]
-    inside = [(d, n) for d, n in inside if d > _START_GAP]
-    if not inside:
+    wall = _wall(point, normal, hits)
+    return wall and wall[0]
+
+
+def _tapers(point, normal, wall, other, cast):
+    """Whether the wall below `point` runs out to a sharp edge, as the tip of a ramp does."""
+    closing = [a + b for a, b in zip(normal, other)]  # the way the two sides converge
+    size = math.sqrt(_dot(closing, closing))
+    if size < 1e-6:
+        return False
+    closing = [c / size for c in closing]
+    # Not exactly the middle: that ray would meet the sharp edge itself.
+    start = [p - 0.45 * wall * n for p, n in zip(point, normal)]
+    _, length, _ = _way_out(start, closing, cast(start, closing))
+    # Two flat sides meet at wall / size. A pin or a lens is round and ends much earlier.
+    if length < 0.5 * wall / size:
+        return False
+    end = [s + 0.98 * length * c for s, c in zip(start, closing)]
+    hits = cast(end, normal)
+    left = sum(_way_out(end, way, hits)[1] for way in (normal, [-c for c in normal]))
+    return left < 0.5 * wall
+
+
+def thin_wall(point, normal, limit, cast):
+    """Return the thickness of the wall below `point` if it is less than `limit`, else None.
+
+    `cast(point, direction)` returns the (point, facet normal) pairs where that line meets
+    the mesh, in both directions. A sharp edge gets thinner until nothing is left. That is
+    no thin wall, so it returns None there.
+    """
+    wall = _wall(point, normal, cast(point, normal))
+    if wall is None or wall[0] >= limit or _tapers(point, normal, *wall, cast):
         return None
-    nearest = min(d for d, _ in inside)
-    # A ray through an edge meets two facets at the same distance.
-    if any(_dot(n, normal) <= -math.cos(math.radians(_OPPOSITE_DEG))
-           for d, n in inside if d - nearest <= _START_GAP):
-        return nearest
-    return None
+    return wall[0]
 
 
 def overhang_regions(facets, bed_z):
@@ -155,8 +226,8 @@ def _thickness_check(part, found, bad_status):
         check["where"] = _places(found)
     if part["samples"] < MIN_SAMPLES:
         check["status"] = _worst([check["status"], "warn"])
-        check["reason"] = (f"Only {part['samples']} points were checked: the model is too "
-                           "detailed or has too many parts for a full check.")
+        check["reason"] = (f"Only {part['samples']} points were checked before the time "
+                           "ran out.")
     return check
 
 

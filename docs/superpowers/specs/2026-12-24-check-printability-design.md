@@ -39,7 +39,8 @@ A failure even if it works: so many false alarms that the agent learns to ignore
 
 - `mcp/freecad_mcp/tools.py`: registers the tool with the same arguments as `export_model` (`folder`,
   `project_dir`). Reads the limits, calls the addon, returns the report as JSON text.
-- `mcp/freecad_mcp/rpc_client.py`: `check_printability(fcstd, limits)`.
+- `mcp/freecad_mcp/rpc_client.py`: `check_printability(fcstd, limits)`. It also sends its own timeout,
+  because FreeCAD can run with another `PRINTBENCH_TIMEOUT`.
 - `freecad_addon/printbench_rpc.py`: the handler. Finds the document with `choose_document` and the parts
   with `select_export_objects`, as the export does, and takes the measurements.
 - `freecad_addon/printbench_printability_logic.py`: no FreeCAD imports. Picks sample points, groups
@@ -73,8 +74,10 @@ because two overlapping solids in one mesh still count as closed.
 - **Build volume:** compares sizes, not position. The slicer places the part on the bed. The part may turn
   90° around Z. (Call)
 - **Thin walls, tiny features:** one set of samples serves both. From a point on the surface, a ray goes
-  inward along the normal. The distance to the first surface it reaches is the thickness. A sample counts
-  only if that surface faces the opposite way within 30°, so sharp edges and chamfers are no false alarm.
+  inward along the normal. The distance to the point where it leaves the material is the thickness; in
+  overlapping solids that is not the first surface. A sample counts only if the surface there faces the
+  opposite way within 30°, and if the wall does not run out to a sharp edge. So chamfers and the tips of
+  ramps are no false alarm.
   Limits have a tolerance of 0.02 mm, because the mesh approximates curves. (Call)
 - **Overhangs:** a facet counts if it faces down and is more than 45° from vertical, with a tolerance of
   1°, so a 45° chamfer passes. Facets on the bed (lowest Z of the part) do not count. Regions below
@@ -86,12 +89,13 @@ because two overlapping solids in one mesh still count as closed.
 
 - Use `Mesh.foraminate`, which returns all hits. `nearestFacetOnRay` cannot be used: it looks both ways
   along the line and returns the start surface (tested in FreeCAD 26.3).
-- At most 2000 points for the whole model. Half are spread by area; half are spread over the facets,
+- At most 2000 points for the whole model, but never fewer than 200 for a part. Half are spread by area; half are spread over the facets,
   because small features have little area but many facets. The choice is the same on every run. (Call)
 - A ray took 0.7 ms on 16,000 facets and 1.6 ms on 32,000. FreeCAD's window is blocked meanwhile, so
-  sampling stops after 20 s in total, shared between the parts. (Call)
-- The report gives the number of samples. If a part has fewer than 200, because time ran out or the
-  model has many parts, its thickness checks give at least `warn`, with a `reason`. Sampling can miss a very small spot; the tool description says so.
+  sampling stops after 20 s in total, shared between the parts, or after half of the time that the caller
+  still waits. Recompute and export do not count toward the 20 s. (Call)
+- The report gives the number of samples. If a part has fewer than 200, because time ran
+  out, its thickness checks give at least `warn`, with a `reason`. Sampling can miss a very small spot; the tool description says so.
 
 ### Report
 
