@@ -188,6 +188,6 @@ def build_report(limits, parts):
     sample below the minimum wall) and "overhangs" (from overhang_regions).
     """
     reports = [_part_report(limits, part) for part in parts]
-    return {"status": _worst([r["status"] for r in reports]), 
+    return {"status": _worst([r["status"] for r in reports]),
             "limits": {**limits, "max_overhang_deg": MAX_OVERHANG_DEG},
             "parts": reports}
