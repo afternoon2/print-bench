@@ -44,7 +44,8 @@ def render_agents_md(meta) -> str:
 - Each model has its own folder in `src/` and in `out/`. If it's unclear which model to work on, ask.
 - For a new model, first run `printbench model add "<name>" --filament <FILAMENT>`.
 - Only change `README.md` and files in the current model's `src/<model>/` and `out/<model>/`. Create no other folders in the project folder.
-- Use the `printbench-freecad` MCP tools. Finish every change by calling `export_model`.
+- Model each part in the orientation it prints in: Z up, a flat side down.
+- Use the `printbench-freecad` MCP tools. Before you export, call `check_printability`: fix every `fail`; fix each `warn` or tell the user about it. Finish every change by calling `export_model`.
 - Never run git commands; use `printbench` (`status`, `save-version`, `discard`, `restore`, `versions`).
 - If your tool does not run print-bench hooks automatically, run `printbench commit-turn` at the end of each turn.
 """

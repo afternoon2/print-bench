@@ -16,11 +16,16 @@ description: Use when designing or changing a 3D-printable model in a print-benc
 - Change only `README.md` and the files in the folders of the current model.
 
 ## Modelling
-- Use the `printbench-freecad` MCP tools: `run_python`, `get_screenshot`, `get_scene`, `run_headless`, `connection_status`, `export_model`, `close_model`. Only this server has `export_model`.
+- Use the `printbench-freecad` MCP tools: `run_python`, `get_screenshot`, `get_scene`, `run_headless`, `connection_status`, `check_printability`, `export_model`, `close_model`. Only this server has `export_model`.
 - Make parametric models. Use named sketches. Use spreadsheet or property values for key dimensions. Then the dimensions are easy to change later.
 - Prefer one body for each printable part.
+- Model each part in the orientation in which it prints. Z points up. Put a flat side of the part down.
 - After each significant step, check your work with `get_screenshot` and `get_scene`.
 - For parts that fit together, use the clearance from `AGENTS.md`. Never make a wall thinner than the minimum wall.
+- Before you export, call `check_printability` with the folder name of the model. It gives `pass`, `warn` or `fail` for each check, with values and positions.
+  - Fix each `fail`. If you cannot fix it, tell the user about it.
+  - Fix each `warn`, or tell the user about it.
+  - After you fix a problem, call `check_printability` again.
 - At the end of every change, call `export_model` with the folder name of the model. It saves the `.FCStd` in `src/<folder>/`. It writes the `.stl` and `.3mf` to `out/<folder>/`.
 
 ## History and versions
